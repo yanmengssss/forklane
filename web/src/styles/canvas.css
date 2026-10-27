@@ -1,0 +1,244 @@
+.workspace {
+  width: 100%;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.app-header {
+  height: 74px;
+  padding: 0 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+  z-index: 10;
+  gap: 20px;
+}
+.brand,
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.brand b {
+  font-size: 22px;
+  letter-spacing: -0.8px;
+}
+.brand-mark {
+  background: #252e40;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 35px;
+  height: 35px;
+  border-radius: 4px;
+}
+.brand-divider {
+  height: 22px;
+  width: 1px;
+  background: var(--line);
+  margin: 0 8px;
+}
+.project-name {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.saved-state {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.prototype-pill {
+  color: #82714e;
+  background: #f4f1e8;
+  font-size: 10px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+.canvas-main {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+}
+.workspace-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  position: relative;
+}
+.react-flow {
+  background: #f0f3f7;
+}
+.react-flow__attribution {
+  font-size: 9px;
+  background: transparent;
+}
+.react-flow__controls {
+  box-shadow: 0 2px 12px #2336290d;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+  bottom: 18px;
+  left: 14px;
+}
+.react-flow__controls-button {
+  width: 34px;
+  height: 34px;
+  border-color: var(--line);
+}
+.react-flow__minimap {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  box-shadow: none;
+  bottom: 25px;
+  right: 14px;
+}
+.react-flow__handle {
+  width: 10px;
+  height: 10px;
+  background: #fff;
+  border: 2px solid #6da5c3;
+}
+.canvas-search {
+  position: absolute;
+  right: 28px;
+  top: 25px;
+  display: flex;
+  align-items: center;
+  width: 220px;
+  padding-left: 12px;
+  background: #fff;
+  border: 0;
+  border-radius: 4px;
+}
+.canvas-search .ui-input {
+  border: 0;
+  background: transparent;
+}
+.canvas-search:focus-within svg {
+  color: var(--accent);
+}
+.search-results {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 45px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 5px;
+  z-index: 20;
+}
+.search-results button {
+  width: 100%;
+  justify-content: space-between;
+  text-align: left;
+}
+.canvas-toolbar {
+  position: absolute;
+  bottom: 32px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 5px 25px #2336290a;
+}
+.canvas-toolbar .ui-button {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+.toolbar-divider {
+  width: 1px;
+  height: 22px;
+  background: var(--line);
+  margin: 0 4px;
+}
+.canvas-hint {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 10px;
+  color: #7c8799;
+  white-space: nowrap;
+}
+@media (max-width: 900px) {
+  .app-header {
+    padding: 0 14px;
+    height: 64px;
+  }
+  .saved-state,
+  .brand-divider,
+  .project-name,
+  .brand > svg,
+  .prototype-pill {
+    display: none;
+  }
+  .brand b {
+    font-size: 19px;
+  }
+  .header-actions {
+    gap: 6px;
+  }
+  .canvas-search {
+    top: 17px;
+    right: 15px;
+    width: 160px;
+  }
+  .react-flow__minimap {
+    display: none;
+  }
+  .canvas-toolbar {
+    bottom: 42px;
+  }
+  .canvas-hint {
+    bottom: 16px;
+    font-size: 9px;
+  }
+}
+@media (max-width: 520px) {
+  .header-actions .ui-button {
+    padding: 8px 10px;
+  }
+  .header-actions .ui-button > span {
+    display: none;
+  }
+  .starter-wrap {
+    padding: 18px;
+    gap: 20px;
+  }
+  .starter-heading h1 {
+    font-size: 23px;
+  }
+  .starter-heading p {
+    font-size: 11px;
+  }
+  .starter-card {
+    padding: 18px;
+  }
+  .starter-actions {
+    gap: 10px;
+  }
+  .canvas-toolbar .ui-button {
+    width: 36px;
+  }
+  .react-flow__controls {
+    bottom: 110px;
+  }
+}

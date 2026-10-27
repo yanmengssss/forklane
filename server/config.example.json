@@ -1,0 +1,36 @@
+{
+  "chat": {
+    "provider": "openai",
+    "baseUrl": "https://xhapi.cn/v1",
+    "model": "gpt-6.1-sol",
+    "key": "",
+    "timeoutSeconds": 1200
+  },
+  "jev": {
+    "endpoint": "https://jevmodel.org/v1/systemone",
+    "model": "jev-latest",
+    "key": "",
+    "timeoutSeconds": 15
+  },
+  "langfuse": {
+    "baseUrl": "",
+    "publicKey": "",
+    "secretKey": ""
+  },
+  "image": {
+    "key": "",
+    "provider": "omniakey",
+    "baseUrl": "https://api.omniakey.com/v1",
+    "model": "gpt-image-2.5-flare"
+  },
+  "auth": {
+    "baseUrl": "https://user.yanmengsss.xyz",
+    "webUrl": "https://user.yanmengsss.xyz",
+    "publicOrigin": "http://127.0.0.1:5173"
+  },
+  "storage": {
+    "baseUrl": "http://ye-base.app.svc.cluster.local:8000",
+    "appId": "forklane-server",
+    "bucket": "yanmengsss"
+  }
+}

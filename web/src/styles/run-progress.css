@@ -1,0 +1,104 @@
+.run-progress {
+  margin: -5px 0 8px;
+  color: #aebcdd;
+  font-size: 11px;
+}
+
+.run-progress .run-progress-trigger {
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 4px;
+  border-radius: 7px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.run-progress .run-progress-trigger:hover {
+  background: #a99bff12;
+  text-decoration: none;
+}
+.run-progress .run-progress-trigger:focus-visible {
+  outline: 2px solid #b8a8ff;
+  outline-offset: 2px;
+}
+
+.run-progress-icon,
+.run-progress-chevron {
+  flex: none;
+  color: #bfaeff;
+}
+
+.run-progress-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-progress-duration {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: #8999bd;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-progress ol {
+  margin: 2px 0 4px 11px;
+  padding: 2px 0 2px 16px;
+  border-left: 1px solid #8e9bd250;
+  list-style: none;
+}
+
+.run-progress li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  line-height: 1.5;
+}
+
+.run-progress li time {
+  flex: none;
+  color: #8999bd;
+  font-variant-numeric: tabular-nums;
+}
+.run-progress-spin {
+  animation: run-progress-rotate 1.4s linear infinite;
+}
+
+.chat-stop-button {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 30px;
+  margin-top: 2px;
+  padding: 4px 8px;
+  color: #c6bdf2;
+  font-size: 12px;
+}
+
+.chat-empty-result {
+  margin: 1px 0 8px;
+  color: #bdc5df;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+@keyframes run-progress-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .run-progress-spin {
+    animation: none;
+  }
+  .run-progress-chevron {
+    transition: none;
+  }
+}

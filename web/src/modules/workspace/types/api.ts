@@ -1,0 +1,64 @@
+import type { Project } from "./project";
+
+export interface ProjectSummary {
+  id: string;
+  title: string;
+}
+
+export interface ImageAsset {
+  key: string;
+  url: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  runId: string;
+  restorable?: boolean;
+  context?: { nodeId?: string; title?: string };
+}
+
+export interface SceneProposal {
+  baseRevisionId: string;
+  nodeId: string;
+  title?: string;
+  lines?: string[];
+  choiceTexts?: { id: string; text: string }[];
+}
+
+export interface ChatJob {
+  id: string;
+  projectId: string;
+  conversationId: string;
+  inputRevisionId: string;
+  kind: string;
+  status: string;
+  input?: { content?: string; context?: { task?: string; scope?: string; nodeId?: string }; mode?: string; prompt?: string; sourceJobId?: string; batchId?: string; assetId?: string; nodeId?: string; shotId?: string; subtitle?: string; durationSeconds?: number; imageJobIds?: string[]; frames?: { imageJobId: string; shotId?: string; subtitle?: string; durationSeconds: number }[] };
+  createdAt: string;
+  updatedAt: string;
+  error?: string;
+  result?: {
+    proposal?: SceneProposal | null;
+    appliedRevisionId?: string;
+    deliverable?: Record<string, unknown> | null;
+    roleSkill?: string;
+    mediaJobs?: { id: string; kind: string; status: string }[];
+    fileUrl?: string;
+    mediaType?: string;
+    simulated?: boolean;
+    usesSimulatedImages?: boolean;
+    captionsBurned?: boolean;
+  };
+}
+
+export interface RunProgress {
+  status: string;
+  startedAt: string;
+  endedAt?: string;
+  draft?: string;
+  failure?: string;
+  items: { sequence: number; type: string; label: string; at: string }[];
+}
+
+export type ProjectResponse = { project: Project };

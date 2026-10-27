@@ -1,0 +1,10 @@
+.session-page {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: #091427;
+  color: #eef6ff;
+  padding: 24px;
+}

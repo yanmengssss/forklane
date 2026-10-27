@@ -1,0 +1,33 @@
+.restore-dialog {
+  width: min(calc(100vw - 32px), 560px);
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+}
+.restore-dialog .dialog-header {
+  gap: 16px;
+}
+.restore-dialog .dialog-header .ui-button {
+  min-height: 34px;
+  padding: 5px 12px;
+}
+.restore-dialog-body {
+  display: grid;
+  gap: 10px;
+  padding: 24px;
+}
+.restore-dialog-body p {
+  color: #d0d8ee;
+  font-size: 14px;
+  line-height: 1.7;
+}
+.restore-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+@media (max-width: 520px) {
+  .restore-dialog-body { padding: 18px; }
+  .restore-dialog-actions .ui-button { flex: 1; }
+}

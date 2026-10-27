@@ -1,0 +1,122 @@
+.canvas-overview {
+  position: absolute;
+  z-index: 5;
+  top: 24px;
+  left: 24px;
+  width: min(320px, calc(100% - 48px));
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  color: #f7f5ff;
+  background:
+    radial-gradient(circle at 100% 0%, #796ab33b, transparent 55%),
+    linear-gradient(150deg, #202b50f5, #111a36f5);
+  border: 1px solid #a9a8e44f;
+  border-radius: 18px;
+  box-shadow: 0 16px 45px #0308198a, inset 0 1px #e6deff21;
+  backdrop-filter: blur(18px);
+}
+
+.canvas-overview__heading {
+  padding: 20px 21px 18px;
+}
+
+.canvas-overview__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #c7baff;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.canvas-overview h1 {
+  margin-top: 9px;
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: -0.025em;
+}
+
+.canvas-overview__stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0 15px 17px;
+  padding: 15px 0;
+  border-top: 1px solid #d9d2ff24;
+  border-bottom: 1px solid #d9d2ff24;
+}
+
+.canvas-overview__stats > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-items: center;
+  min-width: 0;
+}
+
+.canvas-overview__stats > div + div {
+  border-left: 1px solid #d9d2ff24;
+}
+
+.canvas-overview__stats strong {
+  color: #f9f5ff;
+  font-size: 22px;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+.canvas-overview__stats span {
+  color: #b9c4e4;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.canvas-overview__assets[data-slot="button"] {
+  display: flex;
+  justify-content: space-between;
+  width: calc(100% - 30px);
+  height: 42px;
+  margin: 0 15px 14px;
+  padding: 0 10px;
+  color: #e2d9ff;
+  background: #b3a5ff14;
+  border: 1px solid #b3a5ff20;
+  border-radius: 10px;
+  font-size: 12px;
+}
+
+.canvas-overview__assets[data-slot="button"]:hover {
+  color: #fff;
+  background: #b3a5ff2b;
+}
+
+.canvas-overview__assets span {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+
+@media (max-width: 1100px) {
+  .canvas-overview {
+    top: 14px;
+    left: 14px;
+    width: min(300px, calc(100% - 28px));
+  }
+
+  .canvas-overview__heading { padding: 17px 18px 14px; }
+  .canvas-overview__stats { margin-bottom: 11px; }
+
+  .canvas-search {
+    top: 278px;
+    left: 14px;
+    right: auto;
+    width: min(300px, calc(100% - 28px));
+  }
+}

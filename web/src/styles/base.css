@@ -1,0 +1,151 @@
+:root {
+  font-family: "DM Sans", "Microsoft YaHei", sans-serif;
+  color: #252a35;
+  background: #f0f3f7;
+  font-synthesis: none;
+  --surface: #fff;
+  --ink: #252a35;
+  --muted: #727c8d;
+  --line: #dce2eb;
+  --accent: #267ba0;
+  --soft: #eaf4fa;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+button,
+input,
+textarea,
+select {
+  outline-offset: 3px;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+svg {
+  flex-shrink: 0;
+}
+.ui-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 9px 15px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--ink);
+  background: var(--surface);
+  font-size: 13px;
+  font-weight: 500;
+  transition:
+    background 150ms,
+    box-shadow 150ms;
+}
+.ui-button:hover:not(:disabled) {
+  background: #eaf3fa;
+}
+.ui-button--primary {
+  color: white;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.ui-button--primary:hover:not(:disabled) {
+  background: #205c7a;
+}
+.ui-button--ghost {
+  background: transparent;
+  border-color: transparent;
+}
+.ui-input,
+.ui-textarea {
+  display: block;
+  width: 100%;
+  padding: 11px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: #edf2f7;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.ui-input:focus-visible,
+.ui-textarea:focus-visible {
+  outline: none;
+  background: #e2ebf5;
+}
+.ui-textarea {
+  resize: vertical;
+}
+.ui-input::placeholder,
+.ui-textarea::placeholder {
+  color: #8590a1;
+}
+.wide {
+  width: 100%;
+}
+.eyebrow {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 2px;
+  color: var(--muted);
+}
+.dialog-card {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0;
+  width: min(90vw, 650px);
+  color: var(--ink);
+  box-shadow: 0 30px 100px #12251b33;
+}
+.dialog-header {
+  padding: 18px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+}
+.dialog-header h2 {
+  font-size: 16px;
+}
+.new-project {
+  display: grid;
+  gap: 14px;
+  padding: 24px;
+}
+.new-project p {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.8;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}

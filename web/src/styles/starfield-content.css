@@ -1,0 +1,42 @@
+.story-node {
+  background: #182341;
+  border: 1px solid #8d98cd80;
+  border-top: 3px solid #a49ced;
+  border-radius: 12px;
+  box-shadow: 0 10px 30px #03082070;
+}
+.story-node.is-selected {
+  border-top-color: #ddd0ff;
+  outline: 2px solid #c4adff;
+  box-shadow: 0 0 25px #af9fff5c;
+}
+.node-caption, .node-body small, .node-body p { color: #b7c1e1; }
+.node-cover { border-radius: 8px; }
+.cover-placeholder {
+  color: #b7c7ed;
+  background: linear-gradient(135deg, #293b6b, #343360 62%, #4d4674);
+}
+.node-choices { border-top-color: var(--line); }
+.node-choice { color: #d8def6; border-bottom-color: var(--line); }
+.node-choice b { color: #aebce0; }
+.ending-caption { color: #f1dbad; background: #a9885530; }
+.is-ending .node-caption { color: #f1dbad; }
+.react-flow__edge-path { stroke: #a8b0e5; }
+.react-flow__edge.selected .react-flow__edge-path { stroke: #dcc2ff; }
+.inspector {
+  background: #17213d;
+  border-color: #a4a2db70;
+  border-top: 2px solid #b4a4ff;
+  border-radius: 13px;
+  box-shadow: 0 14px 50px #0207179e;
+}
+.domain-note { background: #a99bff20; }
+.choice-editor { background: #1e2a4a; }
+.playtest-screen { background: #0a1128; }
+.playtest-sidebar { background: #151e3b; }
+.stat-list span { background: #a99bff1d; }
+.ending-result { background: #a9885530; color: #f1dbad; }
+.text-scene { color: #f4f0ff; }
+@media (max-width: 760px) {
+  .assistant-dock:not(.is-collapsed) { width: min(100%, 380px); }
+}

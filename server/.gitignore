@@ -1,0 +1,7 @@
+/data/
+/.env
+*.exe
+
+/.run/
+*.log
+/config.private.json

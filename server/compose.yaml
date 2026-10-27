@@ -1,0 +1,49 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    ports:
+      - "127.0.0.1:54329:5432"
+    environment:
+      POSTGRES_USER: forklane
+      POSTGRES_PASSWORD: forklane_local_dev
+      POSTGRES_DB: forklane
+    volumes:
+      - forklane_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U forklane -d forklane"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    container_name: forklane-postgres
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    ports:
+      - "127.0.0.1:56379:6379"
+    volumes:
+      - forklane_redis:/data
+    container_name: forklane-redis
+  namesrv:
+    image: apache/rocketmq:4.9.6
+    command: sh mqnamesrv
+    ports:
+      - "127.0.0.1:59876:9876"
+    container_name: forklane-namesrv
+  broker:
+    image: apache/rocketmq:4.9.6
+    user: root
+    command: sh mqbroker -n namesrv:9876 -c /home/rocketmq/rocketmq-4.9.6/conf/forklane-broker.conf
+    ports:
+      - "127.0.0.1:10909:10909"
+      - "127.0.0.1:10911:10911"
+    volumes:
+      - ./rocketmq/broker.conf:/home/rocketmq/rocketmq-4.9.6/conf/forklane-broker.conf:ro
+      - forklane_rocketmq:/home/rocketmq/store
+    depends_on:
+      - namesrv
+    container_name: forklane-broker
+volumes:
+  forklane_pgdata:
+    external: true
+  forklane_redis:
+  forklane_rocketmq:
