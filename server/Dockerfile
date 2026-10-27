@@ -1,4 +1,6 @@
-FROM golang:1.26-bookworm AS build
+ARG GO_IMAGE=golang:1.26-alpine
+ARG PYTHON_IMAGE=python:3.12-slim
+FROM ${GO_IMAGE} AS build
 
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -7,7 +9,7 @@ COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -o /out/server ./cmd/server \
     && CGO_ENABLED=0 go build -trimpath -o /out/worker ./cmd/worker
 
-FROM python:3.12-slim-bookworm
+FROM ${PYTHON_IMAGE}
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates ffmpeg \
