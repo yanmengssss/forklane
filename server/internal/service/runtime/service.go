@@ -253,9 +253,6 @@ func (s *Service) validateGeneration(ctx context.Context, owner, pid, rev string
 				return d.Fail("invalid", "资产类型、名称或来源无效")
 			}
 		}
-		if len(in.ReferenceImageJobIDs) > 3 {
-			return d.Fail("invalid", "每张图片最多引用 3 张美术参考图")
-		}
 		seenReferences := map[string]bool{}
 		for _, id := range in.ReferenceImageJobIDs {
 			if seenReferences[id] {

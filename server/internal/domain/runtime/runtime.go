@@ -106,6 +106,7 @@ type GenerationInput struct {
 	Subtitle             string       `json:"subtitle,omitempty"`
 	DurationSeconds      int          `json:"durationSeconds,omitempty"`
 	Prompt               string       `json:"prompt,omitempty"`
+	ReferenceAssetIDs    []string     `json:"referenceAssetIds,omitempty"`
 	ReferenceImageJobIDs []string     `json:"referenceImageJobIds,omitempty"`
 	ImageJobIDs          []string     `json:"imageJobIds,omitempty"`
 	SecondsPerImage      int          `json:"secondsPerImage,omitempty"`

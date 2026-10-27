@@ -93,7 +93,7 @@ func (s *Service) GenerateAssetVersion(ctx context.Context, owner, pid, assetID,
 }
 
 // GenerateShotVersion queues a revised storyboard frame while preserving its node and timing identity.
-func (s *Service) GenerateShotVersion(ctx context.Context, owner, pid, sourceImageID, key, prompt string) (d.Job, error) {
+func (s *Service) GenerateShotVersion(ctx context.Context, owner, pid, sourceImageID, key, prompt string, referenceAssetIDs *[]string) (d.Job, error) {
 	if strings.TrimSpace(sourceImageID) == "" || strings.TrimSpace(key) == "" || len(key) > 128 {
 		return d.Job{}, d.Fail("invalid", "镜头图片和幂等键不能为空")
 	}
@@ -119,7 +119,26 @@ func (s *Service) GenerateShotVersion(ctx context.Context, owner, pid, sourceIma
 	if json.Unmarshal(parent.Result, &result) != nil || parent.Kind != d.Chat || parent.Status != d.Succeeded || parent.InputRevisionID != revision || result.RoleSkill != "storyboarding" {
 		return d.Job{}, d.Fail("invalid", "图片不是分镜镜头")
 	}
-	input := d.GenerationInput{Mode: d.Image, InputRevisionID: revision, SourceJobID: original.SourceJobID, BatchID: original.BatchID, AssetID: original.AssetID, NodeID: original.NodeID, ShotID: original.ShotID, Subtitle: original.Subtitle, DurationSeconds: original.DurationSeconds, Prompt: prompt, ReferenceImageJobIDs: original.ReferenceImageJobIDs}
+	references := original.ReferenceImageJobIDs
+	assetIDs := original.ReferenceAssetIDs
+	if referenceAssetIDs != nil {
+		chosen, err := s.repo.AssetSelections(ctx, owner, pid, revision)
+		if err != nil {
+			return d.Job{}, err
+		}
+		references = []string{}
+		assetIDs = []string{}
+		seen := map[string]bool{}
+		for _, assetID := range *referenceAssetIDs {
+			if strings.TrimSpace(assetID) == "" || seen[assetID] || chosen[assetID] == "" {
+				return d.Job{}, d.Fail("invalid", "关联资产无效或重复")
+			}
+			seen[assetID] = true
+			assetIDs = append(assetIDs, assetID)
+			references = append(references, chosen[assetID])
+		}
+	}
+	input := d.GenerationInput{Mode: d.Image, InputRevisionID: revision, SourceJobID: original.SourceJobID, BatchID: original.BatchID, AssetID: original.AssetID, NodeID: original.NodeID, ShotID: original.ShotID, Subtitle: original.Subtitle, DurationSeconds: original.DurationSeconds, Prompt: prompt, ReferenceAssetIDs: assetIDs, ReferenceImageJobIDs: references}
 	return s.Generate(ctx, owner, pid, key, input)
 }
 

@@ -12,7 +12,13 @@ type assetTestRepo struct {
 	Repository
 	jobs   map[string]d.Job
 	links  map[string]d.AssetImageLink
+	chosen map[string]string
 	queued d.Job
+}
+
+// AssetSelections returns selected image versions for the fixture assets.
+func (r *assetTestRepo) AssetSelections(context.Context, string, string, string) (map[string]string, error) {
+	return r.chosen, nil
 }
 
 // AssetLink returns a saved asset identity for the fixture image.
@@ -87,7 +93,7 @@ func TestGenerateShotVersionKeepsBatchAndTiming(t *testing.T) {
 	image := assetFixtureJob("shot-image", d.Image, d.GenerationInput{SourceJobID: parent.ID, BatchID: "batch", AssetID: "start/s01", NodeID: "start", ShotID: "s01", Subtitle: "字幕", DurationSeconds: 3, Prompt: "old"}, `{}`)
 	repo := &assetTestRepo{jobs: map[string]d.Job{parent.ID: parent, image.ID: image}}
 	service := New(repo, func(context.Context, string, string) (string, error) { return "revision", nil })
-	job, err := service.GenerateShotVersion(context.Background(), "owner", "project", image.ID, "key", "new frame")
+	job, err := service.GenerateShotVersion(context.Background(), "owner", "project", image.ID, "key", "new frame", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,6 +103,36 @@ func TestGenerateShotVersionKeepsBatchAndTiming(t *testing.T) {
 	}
 	if input.BatchID != "batch" || input.NodeID != "start" || input.ShotID != "s01" || input.Subtitle != "字幕" || input.DurationSeconds != 3 || input.Prompt != "new frame" {
 		t.Fatalf("wrong shot version input: %+v", input)
+	}
+}
+
+// TestGenerateShotVersionResolvesEverySelectedAsset verifies stable asset IDs become image references without a three-item cap.
+func TestGenerateShotVersionResolvesEverySelectedAsset(t *testing.T) {
+	parent := assetFixtureJob("board-parent", d.Chat, d.GenerationInput{}, `{"roleSkill":"storyboarding"}`)
+	image := assetFixtureJob("shot-image", d.Image, d.GenerationInput{SourceJobID: parent.ID, BatchID: "batch", AssetID: "start/s01", NodeID: "start", ShotID: "s01", Prompt: "old"}, `{}`)
+	repo := &assetTestRepo{jobs: map[string]d.Job{parent.ID: parent, image.ID: image}, links: map[string]d.AssetImageLink{}, chosen: map[string]string{}}
+	ids := []string{"hero", "harbor", "lamp", "phone"}
+	for _, id := range ids {
+		ref := assetFixtureJob(id+"-image", d.Image, d.GenerationInput{AssetID: id, AssetKind: "prop", AssetName: id, Prompt: id}, `{}`)
+		repo.jobs[ref.ID] = ref
+		repo.links[ref.ID] = d.AssetImageLink{ImageJobID: ref.ID, AssetID: id, Kind: "prop", Name: id, Prompt: id}
+		repo.chosen[id] = ref.ID
+	}
+	service := New(repo, func(context.Context, string, string) (string, error) { return "revision", nil })
+	job, err := service.GenerateShotVersion(context.Background(), "owner", "project", image.ID, "key", "new frame", &ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var input d.GenerationInput
+	if err := json.Unmarshal(job.Input, &input); err != nil {
+		t.Fatal(err)
+	}
+	if len(input.ReferenceAssetIDs) != 4 || len(input.ReferenceImageJobIDs) != 4 || input.ReferenceAssetIDs[0] != "hero" || input.ReferenceImageJobIDs[0] != "hero-image" {
+		t.Fatalf("wrong shot references: %+v", input)
+	}
+	invalid := []string{"unknown"}
+	if _, err := service.GenerateShotVersion(context.Background(), "owner", "project", image.ID, "key-2", "new frame", &invalid); err == nil {
+		t.Fatal("unknown asset was accepted")
 	}
 }
 

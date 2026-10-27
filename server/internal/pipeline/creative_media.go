@@ -245,9 +245,6 @@ func (w *Worker) enqueueRoleMedia(ctx context.Context, parent d.Job, role string
 			}
 			seen[item.AssetID] = true
 			var referenceJobIDs []string
-			if len(item.ReferenceAssetIDs) > 3 {
-				return outputs, fmt.Errorf("shot references exceed three assets")
-			}
 			for _, assetID := range item.ReferenceAssetIDs {
 				jobID := selections[assetID]
 				if jobID == "" {
@@ -255,7 +252,7 @@ func (w *Worker) enqueueRoleMedia(ctx context.Context, parent d.Job, role string
 				}
 				referenceJobIDs = append(referenceJobIDs, jobID)
 			}
-			input := d.GenerationInput{Mode: d.Image, InputRevisionID: parent.InputRevisionID, SourceJobID: parent.ID, BatchID: batchID, AssetID: item.AssetID, AssetKind: item.Kind, AssetName: item.Name, NodeID: item.NodeID, ShotID: item.ShotID, Subtitle: item.Subtitle, DurationSeconds: item.DurationSeconds, Prompt: item.Prompt, ReferenceImageJobIDs: referenceJobIDs}
+			input := d.GenerationInput{Mode: d.Image, InputRevisionID: parent.InputRevisionID, SourceJobID: parent.ID, BatchID: batchID, AssetID: item.AssetID, AssetKind: item.Kind, AssetName: item.Name, NodeID: item.NodeID, ShotID: item.ShotID, Subtitle: item.Subtitle, DurationSeconds: item.DurationSeconds, Prompt: item.Prompt, ReferenceAssetIDs: item.ReferenceAssetIDs, ReferenceImageJobIDs: referenceJobIDs}
 			job, err := w.submitter.Generate(ctx, parent.Owner, parent.ProjectID, submissionKey(parent.ID, role, item.AssetID, batchID), input)
 			if err != nil {
 				return outputs, err

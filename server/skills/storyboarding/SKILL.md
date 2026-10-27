@@ -17,7 +17,7 @@ description: 将 Forklane 的剧情节点拆成有顺序的镜头、画面动作
 
 输出 `nodeBoards`、`assetReferences`、`audioCues`、`assumptions`、`issues`。`nodeBoards[nodeId].shots` 是有序镜头对象，至少有稳定 `shotId`、`purpose`、`visualAction`、`framing`、`imagePrompt`、`subtitle`、`durationSeconds`、`narrationIds`、`characterVersionIds`、`locationVersionId`、`continuityAnchor`。每个 `imagePrompt` 对应一个异步生图任务；`subtitle` 是该镜头实际展示的短句，应与当前节点剧情正文一致，不提前叙述尚未作出的玩家选择；`durationSeconds` 为 1–10 秒，按字幕阅读和画面动作安排。声音提示区分旁白、对白、环境音、音效和音乐意图。当前 `story.shots` 只校验字符串数组，详细镜头对象不得直接写入该字段。
 
-每个镜头的 `referenceAssetIds` 从上下文的 `selectedArtAssets` 选取实际出镜的人物、场景或物品资产 ID，最多三个；没有合适的已选参考图时使用空数组。生图任务会固定提交时选中的图片版本，不能用其他镜头图或未选用的资产冒充参考图。
+每个镜头的 `referenceAssetIds` 从上下文的 `selectedArtAssets` 选取实际出镜的人物、场景或物品资产 ID；没有合适的已选参考图时使用空数组。生图任务会固定提交时选中的图片版本，不能用其他镜头图或未选用的资产冒充参考图。
 
 ## 时间与验收
 

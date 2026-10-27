@@ -11,6 +11,12 @@ export type ArtAsset = {
   selected?: ChatJob;
 };
 
+// AvailableShotAssets returns one selectable catalog entry per asset with a completed chosen image.
+export function availableShotAssets(links: AssetImageLink[], selections: Record<string, string>) {
+  return links.filter((link) => selections[link.assetId] === link.imageJobId)
+    .sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name, "zh-CN"));
+}
+
 // BuildArtAssets groups durable image-to-asset links by their stable identity.
 export function buildArtAssets(revisionId: string | undefined, jobs: ChatJob[], selections: Record<string, string>, links: AssetImageLink[]) {
   const images = new Map(jobs.filter((job) => job.kind === MEDIA_TASK_KIND.IMAGE && job.inputRevisionId === revisionId).map((job) => [job.id, job]));

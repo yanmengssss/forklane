@@ -73,12 +73,13 @@ func (h handlers) unmarkAssetImage(c *gin.Context) {
 // generateShotVersion queues a replacement frame using a revised prompt.
 func (h handlers) generateShotVersion(c *gin.Context) {
 	var input struct {
-		Prompt string `json:"prompt"`
+		Prompt            string    `json:"prompt"`
+		ReferenceAssetIDs *[]string `json:"referenceAssetIds"`
 	}
 	if !decode(c, &input) {
 		return
 	}
-	job, err := h.deps.Runtime.GenerateShotVersion(c.Request.Context(), owner(c), c.Param("id"), c.Param("jobId"), key(c), input.Prompt)
+	job, err := h.deps.Runtime.GenerateShotVersion(c.Request.Context(), owner(c), c.Param("id"), c.Param("jobId"), key(c), input.Prompt, input.ReferenceAssetIDs)
 	if err != nil {
 		failure(c, err)
 		return

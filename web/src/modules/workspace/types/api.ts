@@ -34,7 +34,7 @@ export interface ChatJob {
   inputRevisionId: string;
   kind: string;
   status: string;
-  input?: { content?: string; context?: { task?: string; scope?: string; nodeId?: string }; mode?: string; prompt?: string; sourceJobId?: string; batchId?: string; assetId?: string; assetKind?: string; assetName?: string; nodeId?: string; shotId?: string; subtitle?: string; durationSeconds?: number; imageJobIds?: string[]; frames?: { imageJobId: string; shotId?: string; subtitle?: string; durationSeconds: number }[] };
+  input?: { content?: string; context?: { task?: string; scope?: string; nodeId?: string }; mode?: string; prompt?: string; sourceJobId?: string; batchId?: string; assetId?: string; assetKind?: string; assetName?: string; nodeId?: string; shotId?: string; subtitle?: string; durationSeconds?: number; referenceAssetIds?: string[]; referenceImageJobIds?: string[]; imageJobIds?: string[]; frames?: { imageJobId: string; shotId?: string; subtitle?: string; durationSeconds: number }[] };
   createdAt: string;
   updatedAt: string;
   error?: string;
