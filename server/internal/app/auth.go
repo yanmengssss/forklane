@@ -38,7 +38,7 @@ func (h handlers) login(c *gin.Context) {
 		return
 	}
 	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie(sessionCookie, session.Token, session.ExpiresIn, "/api", "", c.Request.TLS != nil, true)
+	c.SetCookie(sessionCookie, session.Token, session.ExpiresIn, "/api", "", h.secureCookies(c), true)
 	respond(c, 200, gin.H{"user": user}, "success")
 }
 
@@ -76,6 +76,11 @@ func (h handlers) logout(c *gin.Context) {
 		return
 	}
 	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie(sessionCookie, "", -1, "/api", "", c.Request.TLS != nil, true)
+	c.SetCookie(sessionCookie, "", -1, "/api", "", h.secureCookies(c), true)
 	respond(c, 200, gin.H{}, "success")
+}
+
+// secureCookies uses the configured public HTTPS origin when TLS ends at a reverse proxy.
+func (h handlers) secureCookies(c *gin.Context) bool {
+	return c.Request.TLS != nil || strings.HasPrefix(strings.ToLower(h.deps.PublicOrigin), "https://")
 }

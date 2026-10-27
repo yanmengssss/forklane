@@ -65,6 +65,9 @@ spec:
             httpGet:
               path: /api/v1/health
               port: http
+              httpHeaders:
+                - name: Host
+                  value: 127.0.0.1:8080
             periodSeconds: 10
           resources:
             requests:

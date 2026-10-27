@@ -31,7 +31,7 @@ func (h handlers) startLogin(c *gin.Context) {
 	}
 	value := hex.EncodeToString(state)
 	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie(loginStateCookie, value, 300, "/api/v1/auth", "", c.Request.TLS != nil, true)
+	c.SetCookie(loginStateCookie, value, 300, "/api/v1/auth", "", h.secureCookies(c), true)
 	callback := *origin
 	callback.Path = "/api/v1/auth/callback"
 	callback.RawQuery = url.Values{"state": {value}}.Encode()
@@ -54,7 +54,7 @@ func (h handlers) loginCallback(c *gin.Context) {
 		return
 	}
 	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie(loginStateCookie, "", -1, "/api/v1/auth", "", c.Request.TLS != nil, true)
+	c.SetCookie(loginStateCookie, "", -1, "/api/v1/auth", "", h.secureCookies(c), true)
 	session, _, err := h.deps.Auth.ExchangeCode(c.Request.Context(), code)
 	if err != nil {
 		if errors.Is(err, auth.ErrUnauthorized) {
@@ -64,6 +64,6 @@ func (h handlers) loginCallback(c *gin.Context) {
 		respond(c, 500, gin.H{}, "登录服务暂不可用")
 		return
 	}
-	c.SetCookie(sessionCookie, session.Token, session.ExpiresIn, "/api", "", c.Request.TLS != nil, true)
+	c.SetCookie(sessionCookie, session.Token, session.ExpiresIn, "/api", "", h.secureCookies(c), true)
 	c.Redirect(http.StatusSeeOther, strings.TrimRight(h.deps.PublicOrigin, "/")+"/")
 }

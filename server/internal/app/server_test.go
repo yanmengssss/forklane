@@ -144,6 +144,39 @@ func TestAuthenticatedBoundary(t *testing.T) {
 	}
 }
 
+// TestPublicBoundaryAndSecureCookie verifies a configured HTTPS host behind a reverse proxy.
+func TestPublicBoundaryAndSecureCookie(t *testing.T) {
+	router := NewRouter(Dependencies{
+		Auth:       auth.New(usercenter.New("https://user.yanmengsss.xyz")),
+		AuthWebURL: "https://user.yanmengsss.xyz", PublicOrigin: "https://forklane.yanmengsss.xyz",
+	})
+	start := httptest.NewRequest("GET", "/api/v1/auth/start", nil)
+	start.Host = "forklane.yanmengsss.xyz"
+	start.Header.Set("Origin", "https://forklane.yanmengsss.xyz")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, start)
+	if response.Code != http.StatusSeeOther || len(response.Result().Cookies()) != 1 || !response.Result().Cookies()[0].Secure {
+		t.Fatalf("public login status=%d cookies=%v", response.Code, response.Result().Cookies())
+	}
+	loginURL, err := url.Parse(response.Header().Get("Location"))
+	if err != nil || !strings.HasPrefix(loginURL.Query().Get("service"), "https://forklane.yanmengsss.xyz/api/v1/auth/callback") {
+		t.Fatalf("public callback=%v", loginURL)
+	}
+	for _, denied := range []struct{ host, origin string }{
+		{"evil.example", ""},
+		{"forklane.yanmengsss.xyz", "https://evil.example"},
+	} {
+		req := httptest.NewRequest("GET", "/api/v1/health", nil)
+		req.Host = denied.host
+		req.Header.Set("Origin", denied.origin)
+		out := httptest.NewRecorder()
+		router.ServeHTTP(out, req)
+		if out.Code != http.StatusForbidden {
+			t.Fatalf("host=%s origin=%s status=%d", denied.host, denied.origin, out.Code)
+		}
+	}
+}
+
 // TestOversizeBody rejects excessive payloads without reaching the project service.
 func TestOversizeBody(t *testing.T) {
 	router := NewRouter(Dependencies{})

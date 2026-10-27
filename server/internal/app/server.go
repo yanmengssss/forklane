@@ -37,7 +37,7 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
 	r.Use(gin.CustomRecovery(func(c *gin.Context, _ any) { c.Abort(); respond(c, 500, gin.H{}, "服务器内部错误") }))
-	r.Use(localBoundary)
+	r.Use(requestBoundary(deps.PublicOrigin))
 	h := handlers{deps: deps}
 	r.NoRoute(func(c *gin.Context) { respond(c, 404, gin.H{}, "接口不存在") })
 	r.HandleMethodNotAllowed = true
@@ -69,26 +69,32 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	return r
 }
 
-// localBoundary limits the unauthenticated development API to loopback hosts and same-site clients.
-func localBoundary(c *gin.Context) {
-	host := c.Request.Host
-	u, err := url.Parse("http://" + host)
-	if err != nil || !localHost(u.Hostname()) {
-		c.Abort()
-		respond(c, 403, gin.H{}, "仅支持本地访问")
-		return
-	}
-	if origin := c.GetHeader("Origin"); origin != "" {
-		parsed, e := url.Parse(origin)
-		allowed := e == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && localHost(parsed.Hostname()) && (parsed.Port() == "5173" || parsed.Host == host)
-		if !allowed {
+// requestBoundary accepts local development requests and the configured public origin.
+func requestBoundary(publicOrigin string) gin.HandlerFunc {
+	public, _ := url.Parse(publicOrigin)
+	return func(c *gin.Context) {
+		host := c.Request.Host
+		u, err := url.Parse("http://" + host)
+		localRequest := err == nil && localHost(u.Hostname())
+		publicRequest := err == nil && public != nil && public.Host != "" && strings.EqualFold(host, public.Host)
+		if !localRequest && !publicRequest {
 			c.Abort()
-			respond(c, 403, gin.H{}, "来源不受信任")
+			respond(c, 403, gin.H{}, "访问地址不受信任")
 			return
 		}
+		if origin := c.GetHeader("Origin"); origin != "" {
+			parsed, e := url.Parse(origin)
+			localOrigin := localRequest && e == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && localHost(parsed.Hostname()) && (parsed.Port() == "5173" || parsed.Host == host)
+			publicOriginMatch := publicRequest && e == nil && parsed.Scheme == public.Scheme && strings.EqualFold(parsed.Host, public.Host)
+			if !localOrigin && !publicOriginMatch {
+				c.Abort()
+				respond(c, 403, gin.H{}, "来源不受信任")
+				return
+			}
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4<<20)
+		c.Next()
 	}
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4<<20)
-	c.Next()
 }
 
 // localHost checks the explicit hosts supported by local development mode.
