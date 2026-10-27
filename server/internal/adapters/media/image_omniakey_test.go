@@ -3,6 +3,7 @@ package media
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"image"
 	"image/png"
@@ -72,6 +73,49 @@ func TestOmniaKeyImageGenerator(t *testing.T) {
 	}
 	if creates != 2 || keys[0] == "" || keys[0] != keys[1] {
 		t.Fatalf("idempotency keys were not stable: %v", keys)
+	}
+}
+
+// TestOmniaKeyEditReferences verifies selected image bytes are sent as edit inputs.
+func TestOmniaKeyEditReferences(t *testing.T) {
+	var output bytes.Buffer
+	if err := png.Encode(&output, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/media/tasks":
+			var body struct {
+				Operation string `json:"operation"`
+				Input     struct {
+					Prompt string `json:"prompt"`
+					Images []struct {
+						Data     string `json:"data"`
+						MimeType string `json:"mime_type"`
+					} `json:"images"`
+				} `json:"input"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+			}
+			decoded, err := base64.StdEncoding.DecodeString(body.Input.Images[0].Data)
+			if err != nil || body.Operation != "edit" || body.Input.Prompt != "keep the character" || len(body.Input.Images) != 1 || body.Input.Images[0].MimeType != "image/jpeg" || string(decoded) != "jpeg-reference" {
+				t.Errorf("unexpected edit body: %+v %v", body, err)
+			}
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{"id":"edit_task","status":"succeeded","assets":[{"kind":"image","mime_type":"image/png","url":"` + server.URL + `/asset.png"}]}`))
+		case "/asset.png":
+			_, _ = w.Write(output.Bytes())
+		default:
+			t.Errorf("unexpected URL %s", r.URL)
+		}
+	}))
+	defer server.Close()
+	generator := NewImageGenerator(config.Image{Provider: "omniakey", BaseURL: server.URL + "/v1", Model: "gpt-image-2.5-flare", Key: "image-key"})
+	data, err := generator.GenerateWithReferences(context.Background(), "keep the character", "edit-job", [][]byte{[]byte("jpeg-reference")})
+	if err != nil || !bytes.Equal(data, output.Bytes()) {
+		t.Fatalf("edit result: %d bytes, %v", len(data), err)
 	}
 }
 

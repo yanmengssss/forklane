@@ -66,10 +66,16 @@ async function send<T extends object>(config: AxiosRequestConfig): Promise<T> {
   } catch (error) {
     if (error instanceof ApiError) throw error;
     const transport = error as AxiosError<Envelope<Record<string, unknown>>>;
+    const response = transport.response;
+    const body = response?.data;
+    const serverMessage = body && typeof body === "object" && typeof body.msg === "string" ? body.msg : "";
+    const fallback = transport.code === "ECONNABORTED" || transport.code === "ETIMEDOUT"
+      ? "请求超时，请稍后重试"
+      : response ? `请求失败（HTTP ${response.status}）` : "连接中断，请稍后重试";
     throw new ApiError(
-      transport.response?.data?.msg || "无法连接服务端，请检查后端是否启动",
-      transport.response?.status || 0,
-      transport.response?.data?.data,
+      serverMessage || fallback,
+      response?.status || 0,
+      body?.data,
     );
   }
 }

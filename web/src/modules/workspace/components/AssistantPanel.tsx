@@ -69,6 +69,7 @@ export function AssistantPanel({
     stopping,
     submitContent,
     generateStoryboards,
+    generateAssets,
     generateVideos,
     stopRun,
     newConversation,
@@ -281,6 +282,7 @@ export function AssistantPanel({
         busy={busy}
         onSubmit={handleSubmit}
         onGenerate={generateStoryboards}
+        onGenerateAssets={generateAssets}
         onGenerateVideo={generateVideos}
         canGenerate={Object.keys(project.story).length > 0}
         canGenerateVideo={canGenerateVideo}

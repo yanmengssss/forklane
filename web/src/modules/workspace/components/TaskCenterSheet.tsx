@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CircleAlert, LoaderCircle, RotateCcw, Square, CheckCircle2 } from "lucide-react";
+import { RotateCcw, Square, CheckCircle2, Image as ImageIcon, Film } from "lucide-react";
 import { Button } from "../../../components/ui";
 import { Badge } from "../../../components/ui/badge";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../../../components/ui/sheet";
@@ -25,23 +25,30 @@ export function TaskCenterSheet({ project, open, onOpenChange }: {
   useEffect(() => {
     if (!open || !project.revisionId) return;
     let active = true;
+    let timer: number | undefined;
+    let failureNotified = false;
     // RefreshJobs reads durable task states while the drawer is open.
     async function refreshJobs() {
       try {
         const items = await listChatJobs(project.id);
         if (active) setJobs(items.filter(isLongTaskJob));
       } catch (error) {
-        if (active) message.error(errorMessage(error));
+        if (active && !failureNotified) {
+          failureNotified = true;
+          message.warning(`任务列表暂时无法刷新，正在自动重试：${errorMessage(error)}`);
+        }
       } finally {
-        if (active) setLoading(false);
+        if (active) {
+          setLoading(false);
+          timer = window.setTimeout(() => { void refreshJobs(); }, 5000);
+        }
       }
     }
     setJobs([]);
     setSelectedId(null);
     setLoading(true);
     void refreshJobs();
-    const timer = window.setInterval(refreshJobs, 3000);
-    return () => { active = false; window.clearInterval(timer); };
+    return () => { active = false; window.clearTimeout(timer); };
   }, [open, project.id, project.revisionId]);
 
   // ChangeTask requests a supported state transition and refreshes the list.
@@ -80,35 +87,18 @@ export function TaskCenterSheet({ project, open, onOpenChange }: {
               <div className="space-y-2">
                 {group.items.map((job) => (
                   <div key={job.id} className="rounded-lg border border-[#6674aa44] bg-[#17213d] p-3">
-                    <div className="flex items-start gap-2">
-                      <Button variant="ghost" className="h-auto min-w-0 flex-1 justify-start whitespace-normal p-0 text-left" onClick={() => setSelectedId(selectedId === job.id ? null : job.id)} aria-expanded={selectedId === job.id}>
-                        <span className="min-w-0"><span className="block line-clamp-2 text-sm font-medium">{taskTitle(job)}</span><span className="mt-1 block text-xs text-[#aab8d4]">{new Date(job.createdAt).toLocaleString("zh-CN")}</span></span>
+                    <div className="flex items-center gap-3">
+                      <Button type="button" variant="ghost" className="h-auto min-w-0 flex-1 !justify-start gap-3 !rounded-none !bg-transparent !p-0 text-left hover:!bg-transparent focus-visible:!bg-transparent focus-visible:ring-2" onClick={() => setSelectedId(selectedId === job.id ? null : job.id)} aria-expanded={selectedId === job.id}>
+                        {job.kind === MEDIA_TASK_KIND.IMAGE && (job.status === JOB_STATUS.SUCCEEDED ? <img src={mediaFileUrl(project.id, job.id)} alt="" className="size-11 shrink-0 rounded-md bg-[#0b1225] object-cover" /> : <span className="flex size-11 shrink-0 items-center justify-center rounded-md bg-[#0b1225]"><ImageIcon size={18} /></span>)}
+                        {job.kind === MEDIA_TASK_KIND.VIDEO && (job.status === JOB_STATUS.SUCCEEDED && job.input?.imageJobIds?.[0] ? <span className="relative size-11 shrink-0 overflow-hidden rounded-md bg-black"><img src={mediaFileUrl(project.id, job.input.imageJobIds[0])} alt="" className="size-full object-cover" /><Film size={14} className="absolute bottom-0.5 right-0.5 rounded bg-[#0b1225cc] p-0.5 text-white" /></span> : <span className="flex size-11 shrink-0 items-center justify-center rounded-md bg-[#0b1225]"><Film size={18} /></span>)}
+                        <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{taskTitle(job)}</span><span className="mt-1 flex items-center gap-2 text-xs text-[#aab8d4]"><time>{new Date(job.createdAt).toLocaleString("zh-CN")}</time><span aria-hidden="true">·</span><span>{JOB_STATUS_LABEL[job.status as keyof typeof JOB_STATUS_LABEL] || job.status}</span></span></span>
                       </Button>
-                      {job.status === JOB_STATUS.FAILED ? <CircleAlert size={16} className="shrink-0 text-[#ffbabd]" /> : job.status === JOB_STATUS.SUCCEEDED ? <CheckCircle2 size={16} className="shrink-0 text-emerald-300" /> : <LoaderCircle size={16} className="shrink-0 text-[#aab8d4]" />}
+                      {(job.status === JOB_STATUS.FAILED || job.status === JOB_STATUS.CANCELLED) ? <Button type="button" variant="ghost" size="sm" className="shrink-0 px-2" disabled={actionId === job.id} onClick={() => void changeTask(job, "retry")}><RotateCcw size={13} /> 重试</Button> : !TERMINAL_JOB_STATUSES.includes(job.status) ? <Button type="button" variant="ghost" size="sm" className="shrink-0 px-2" disabled={actionId === job.id} onClick={() => void changeTask(job, "stop")}><Square size={12} /> 停止</Button> : <CheckCircle2 size={16} className="shrink-0 text-emerald-300" />}
                     </div>
-                    <div className="mt-2 flex items-center gap-2">
-                      <Badge variant="secondary">{JOB_STATUS_LABEL[job.status as keyof typeof JOB_STATUS_LABEL] || job.status}</Badge>
+                    {(job.kind === MEDIA_TASK_KIND.IMAGE && job.result?.simulated || job.kind === MEDIA_TASK_KIND.VIDEO && (job.result?.usesSimulatedImages || job.result?.simulated)) && <div className="mt-1.5 flex items-center gap-2 pl-14">
                       {job.kind === MEDIA_TASK_KIND.IMAGE && job.result?.simulated && <Badge variant="outline">模拟测试图</Badge>}
                       {job.kind === MEDIA_TASK_KIND.VIDEO && (job.result?.usesSimulatedImages || job.result?.simulated) && <Badge variant="outline">使用模拟图片</Badge>}
-                      {!TERMINAL_JOB_STATUSES.includes(job.status) && <Button variant="ghost" size="sm" disabled={actionId === job.id} onClick={() => void changeTask(job, "stop")}><Square size={12} /> 停止</Button>}
-                      {(job.status === JOB_STATUS.FAILED || job.status === JOB_STATUS.CANCELLED) && <Button variant="ghost" size="sm" disabled={actionId === job.id} onClick={() => void changeTask(job, "retry")}><RotateCcw size={13} /> 重试</Button>}
-                    </div>
-                    {job.status === JOB_STATUS.SUCCEEDED && job.kind === MEDIA_TASK_KIND.IMAGE && (
-                      <img
-                        src={mediaFileUrl(project.id, job.id)}
-                        alt={job.input?.assetId || "已生成图片"}
-                        className="mt-3 aspect-video w-full rounded-md bg-[#0b1225] object-contain"
-                      />
-                    )}
-                    {job.status === JOB_STATUS.SUCCEEDED && job.kind === MEDIA_TASK_KIND.VIDEO && (
-                      <video
-                        src={mediaFileUrl(project.id, job.id)}
-                        controls
-                        preload="metadata"
-                        aria-label={job.input?.assetId || "已生成视频"}
-                        className="mt-3 aspect-video w-full rounded-md bg-black"
-                      />
-                    )}
+                    </div>}
                     {selectedId === job.id && <div className="mt-3 border-t border-[#6674aa44] pt-3">
                       <p className="text-xs text-[#aab8d4]">任务 ID：{job.id}</p>
                       {job.input?.nodeId && <p className="mt-1 text-xs text-[#aab8d4]">剧情节点：{job.input.nodeId}</p>}

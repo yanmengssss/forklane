@@ -218,17 +218,6 @@
   background: #eef5fa;
   border-radius: 4px;
 }
-.assistant-composer .ui-textarea {
-  width: 100%;
-  border: 0;
-  resize: none;
-  padding: 0;
-  background: transparent;
-  font-size: 12px;
-}
-.assistant-composer .ui-textarea:focus-visible {
-  outline: none;
-}
 .composer-footer {
   display: flex;
   align-items: center;

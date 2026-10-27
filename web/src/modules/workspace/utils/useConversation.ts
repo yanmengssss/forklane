@@ -213,8 +213,6 @@ export function useConversation(
       message.error(`${errorMessage(error)}；输入已保留，可重试。`);
     }
   }
-
-
   // StopRun cancels the active task and keeps any text already streamed to the conversation.
   async function stopRun() {
     const id = activeRunId;
@@ -292,6 +290,7 @@ export function useConversation(
     stopping,
     submitContent,
     generateStoryboards: () => submitContent(storyboardRequest(selected, scene?.title), CREATIVE_TASK.STORYBOARD),
+    generateAssets: () => submitContent(selected ? `为当前片段「${scene?.title || selected}」所需的可复用人物、场景和物品生成图片资产与提示词。` : "为当前作品生成可复用的人物、场景和物品图片资产与提示词。", CREATIVE_TASK.ASSETS),
     generateVideos: () => submitContent(videoRequest(selected, scene?.title), CREATIVE_TASK.VIDEO),
     stopRun,
     newConversation,

@@ -25,6 +25,107 @@ func (h handlers) runtimeRoutes(api *gin.RouterGroup) {
 	api.GET("/projects/:id/generation-runs/:jobId/file", h.generationFile)
 	api.POST("/projects/:id/generation-runs/:jobId/cancellations", h.cancelJob)
 	api.POST("/projects/:id/generation-runs/:jobId/retries", h.retryJob)
+	api.GET("/projects/:id/art-assets/selections", h.assetSelections)
+	api.GET("/projects/:id/art-assets/images", h.assetLinks)
+	api.PUT("/projects/:id/art-assets/images/:jobId", h.markAssetImage)
+	api.DELETE("/projects/:id/art-assets/images/:jobId", h.unmarkAssetImage)
+	api.POST("/projects/:id/art-assets/:assetId/versions", h.generateAssetVersion)
+	api.PUT("/projects/:id/art-assets/:assetId/selection", h.selectAssetImage)
+	api.POST("/projects/:id/storyboard-images/:jobId/versions", h.generateShotVersion)
+}
+
+// assetLinks lists image prompts already associated with reusable assets.
+func (h handlers) assetLinks(c *gin.Context) {
+	items, err := h.deps.Runtime.AssetLinks(c.Request.Context(), owner(c), c.Param("id"))
+	if err != nil {
+		failure(c, err)
+		return
+	}
+	respond(c, 200, gin.H{"items": items}, "success")
+}
+
+// markAssetImage adds an existing generated image to the art asset catalog.
+func (h handlers) markAssetImage(c *gin.Context) {
+	var input struct {
+		Kind string `json:"kind"`
+		Name string `json:"name"`
+	}
+	if !decode(c, &input) {
+		return
+	}
+	link, err := h.deps.Runtime.MarkAssetImage(c.Request.Context(), owner(c), c.Param("id"), c.Param("jobId"), input.Kind, input.Name)
+	if err != nil {
+		failure(c, err)
+		return
+	}
+	respond(c, 200, gin.H{"asset": link}, "success")
+}
+
+// unmarkAssetImage removes an image from the art asset catalog while retaining its task.
+func (h handlers) unmarkAssetImage(c *gin.Context) {
+	if err := h.deps.Runtime.UnmarkAssetImage(c.Request.Context(), owner(c), c.Param("id"), c.Param("jobId")); err != nil {
+		failure(c, err)
+		return
+	}
+	respond(c, 200, gin.H{}, "success")
+}
+
+// generateShotVersion queues a replacement frame using a revised prompt.
+func (h handlers) generateShotVersion(c *gin.Context) {
+	var input struct {
+		Prompt string `json:"prompt"`
+	}
+	if !decode(c, &input) {
+		return
+	}
+	job, err := h.deps.Runtime.GenerateShotVersion(c.Request.Context(), owner(c), c.Param("id"), c.Param("jobId"), key(c), input.Prompt)
+	if err != nil {
+		failure(c, err)
+		return
+	}
+	respond(c, 200, gin.H{"run": job, "runId": job.ID}, "success")
+}
+
+// assetSelections returns chosen art image versions for the active project revision.
+func (h handlers) assetSelections(c *gin.Context) {
+	items, err := h.deps.Runtime.AssetSelections(c.Request.Context(), owner(c), c.Param("id"))
+	if err != nil {
+		failure(c, err)
+		return
+	}
+	respond(c, 200, gin.H{"items": items}, "success")
+}
+
+// generateAssetVersion queues a revised prompt under an existing art asset.
+func (h handlers) generateAssetVersion(c *gin.Context) {
+	var input struct {
+		SourceImageID string `json:"sourceImageId"`
+		Prompt        string `json:"prompt"`
+	}
+	if !decode(c, &input) {
+		return
+	}
+	job, err := h.deps.Runtime.GenerateAssetVersion(c.Request.Context(), owner(c), c.Param("id"), c.Param("assetId"), input.SourceImageID, key(c), input.Prompt)
+	if err != nil {
+		failure(c, err)
+		return
+	}
+	respond(c, 200, gin.H{"run": job, "runId": job.ID}, "success")
+}
+
+// selectAssetImage chooses an existing completed version of an art reference.
+func (h handlers) selectAssetImage(c *gin.Context) {
+	var input struct {
+		ImageJobID string `json:"imageJobId"`
+	}
+	if !decode(c, &input) {
+		return
+	}
+	if err := h.deps.Runtime.SelectAssetImage(c.Request.Context(), owner(c), c.Param("id"), c.Param("assetId"), input.ImageJobID); err != nil {
+		failure(c, err)
+		return
+	}
+	respond(c, 200, gin.H{}, "success")
 }
 
 // restoreConversation restores a project and conversation to the selected user message's checkpoint.

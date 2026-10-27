@@ -70,7 +70,7 @@ func buildVideoPlans(scope mediaScope, story map[string]json.RawMessage, jobs []
 		return nil, fmt.Errorf("video scope is invalid")
 	}
 	batches := map[string]string{}
-	shots := map[string][]videoShot{}
+	shots := map[string]map[string]videoShot{}
 	for _, job := range jobs {
 		if job.Kind != d.Image || job.InputRevisionID != revisionID {
 			continue
@@ -90,7 +90,14 @@ func buildVideoPlans(scope mediaScope, story map[string]json.RawMessage, jobs []
 			continue
 		}
 		batches[source.NodeID] = batch
-		shots[source.NodeID] = append(shots[source.NodeID], videoShot{ID: source.ShotID, JobID: job.ID, Status: job.Status, Subtitle: source.Subtitle, DurationSeconds: source.DurationSeconds})
+		if shots[source.NodeID] == nil {
+			shots[source.NodeID] = map[string]videoShot{}
+		}
+		candidate := videoShot{ID: source.ShotID, JobID: job.ID, Status: job.Status, Subtitle: source.Subtitle, DurationSeconds: source.DurationSeconds}
+		previous, found := shots[source.NodeID][source.ShotID]
+		if !found || previous.Status != d.Succeeded && candidate.Status == d.Succeeded {
+			shots[source.NodeID][source.ShotID] = candidate
+		}
 	}
 	ids := make([]string, 0, len(expected))
 	for id := range expected {
@@ -99,7 +106,10 @@ func buildVideoPlans(scope mediaScope, story map[string]json.RawMessage, jobs []
 	sort.Strings(ids)
 	plans := make([]videoPlan, 0, len(ids))
 	for _, id := range ids {
-		items := shots[id]
+		items := make([]videoShot, 0, len(shots[id]))
+		for _, item := range shots[id] {
+			items = append(items, item)
+		}
 		if len(items) < 2 || len(items) > 12 {
 			return nil, fmt.Errorf("node %s needs 2 to 12 completed shot images", id)
 		}

@@ -18,7 +18,7 @@ func chatOutputContract(role string, input d.SendInput, job d.Job) (agent.Output
 		Task string `json:"task"`
 	}
 	_ = json.Unmarshal(input.Context, &requested)
-	creativeTask := requested.Task == "storyboard" || requested.Task == "storyboard-node" || requested.Task == "video"
+	creativeTask := requested.Task == "storyboard" || requested.Task == "storyboard-node" || requested.Task == "video" || requested.Task == "assets"
 	if !creativeTask && storyRequested(input) {
 		minimum := minimumDecisionNodes(input.Content)
 		instruction := "只输出含 reply 和完整 story 的 JSON 对象；系统会校验剧情图并自动写入画布。先按主题设计不同的人生路线，再写节点：每个非结局节点至少两个有不同结果的行动；在有三种以上真实行动的局面使用更多选项，不要机械地全部二选一。让选择持续影响后续经历，避免大量分支很快汇回同一场景；结局数量随选择节点和实际不同的归宿增加，不要让长剧情只落入少数通用结局。不要预设年龄、职业、地点或固定情节。"
@@ -46,6 +46,7 @@ func chatOutputContract(role string, input d.SendInput, job d.Job) (agent.Output
 		"story-planning":   {"storyBible", "characters", "beats", "branchPlan", "endingGoals"},
 		"screenplay":       {"storyDraft", "continuityNotes"},
 		"art-direction":    {"styleGuide", "characterSheets", "locationSheets", "propSheets", "referencePlan", "imagePrompts"},
+		"asset-generation": {"assetPrompts"},
 		"storyboarding":    {"nodeBoards"},
 		"video-production": {"videoPlans"},
 	}[role]
@@ -56,8 +57,11 @@ func chatOutputContract(role string, input d.SendInput, job d.Job) (agent.Output
 	if role == "art-direction" {
 		instruction += " imagePrompts 为需要提交生图的数组，每项包含稳定 assetId 和可直接用于生图的 prompt。"
 	}
+	if role == "asset-generation" {
+		instruction += " assetPrompts 为可复用人物、场景或物品资产的数组；每项包含稳定 assetId、kind（character/location/prop）、name 和 1–4000 字的 prompt。不要把普通分镜图列为资产。"
+	}
 	if role == "storyboarding" {
-		instruction += " nodeBoards 以节点 ID 为键，每个节点的 shots 数组含 2 到 12 个镜头；每个镜头必须有非空 shotId、purpose、visualAction、framing、imagePrompt、subtitle 和 1 到 10 的 durationSeconds。subtitle 是该镜头实际显示的简短字幕，必须根据当前节点 lines 编写，镜头顺序与字幕顺序一致；durationSeconds 按字幕阅读和画面动作决定。imagePrompt 须可直接生图。assumptions 和 issues 必须为数组；若提供 audioCues、narrationIds、characterVersionIds，须为数组。"
+		instruction += " nodeBoards 以节点 ID 为键，每个节点的 shots 数组含 2 到 12 个镜头；每个镜头必须有非空 shotId、purpose、visualAction、framing、imagePrompt、subtitle 和 1 到 10 的 durationSeconds。subtitle 是该镜头实际显示的简短字幕，必须根据当前节点 lines 编写，镜头顺序与字幕顺序一致；durationSeconds 按字幕阅读和画面动作决定。imagePrompt 须可直接生图。若镜头涉及 selectedArtAssets 中已选用的人物、场景或物品，referenceAssetIds 只能填写 selectedArtAssets 的键即稳定 assetId，绝不能填写图片任务 ID，最多三个；没有合适资产时填空数组。assumptions 和 issues 必须为数组；若提供 audioCues、narrationIds、characterVersionIds，须为数组。"
 	}
 	if role == "video-production" {
 		instruction += " videoPlans 为数组，每项包含稳定 assetId、nodeId、已完成图片任务的 imageJobIds，以及每张展示秒数 secondsPerImage。"
@@ -131,7 +135,7 @@ func validateRoleDeliverable(answer string, fields []string, revisionID, role st
 			if _, ok := decoded.(map[string]any); !ok {
 				return fmt.Errorf("%s must be an object", name)
 			}
-		case "characters", "beats", "branchPlan", "endingGoals", "characterSheets", "locationSheets", "propSheets", "audioCues", "imagePrompts", "videoPlans":
+		case "characters", "beats", "branchPlan", "endingGoals", "characterSheets", "locationSheets", "propSheets", "audioCues", "imagePrompts", "assetPrompts", "videoPlans":
 			if _, ok := decoded.([]any); !ok {
 				return fmt.Errorf("%s must be an array", name)
 			}
@@ -174,6 +178,19 @@ func validateRoleDeliverable(answer string, fields []string, revisionID, role st
 			seen[item.AssetID] = true
 		}
 	}
+	if role == "asset-generation" {
+		var prompts []imagePrompt
+		if json.Unmarshal(artifact["assetPrompts"], &prompts) != nil || len(prompts) == 0 {
+			return errors.New("assetPrompts must contain assets")
+		}
+		seen := map[string]bool{}
+		for _, item := range prompts {
+			if strings.TrimSpace(item.AssetID) == "" || strings.TrimSpace(item.Name) == "" || utf8.RuneCountInString(item.Name) > 120 || strings.TrimSpace(item.Prompt) == "" || utf8.RuneCountInString(item.Prompt) > 4000 || item.Kind != "character" && item.Kind != "location" && item.Kind != "prop" || seen[item.AssetID] {
+				return errors.New("assetPrompts requires unique assetId, kind, name and prompt")
+			}
+			seen[item.AssetID] = true
+		}
+	}
 	if role == "storyboarding" {
 		var boards map[string]struct {
 			Shots []map[string]json.RawMessage `json:"shots"`
@@ -208,6 +225,19 @@ func validateRoleDeliverable(answer string, fields []string, revisionID, role st
 					var values []string
 					if json.Unmarshal(shot[field], &values) != nil || values == nil {
 						return fmt.Errorf("nodeBoards[%s].shots requires %s array", nodeID, field)
+					}
+				}
+				if raw := shot["referenceAssetIds"]; len(raw) > 0 {
+					var ids []string
+					if json.Unmarshal(raw, &ids) != nil || ids == nil || len(ids) > 3 {
+						return fmt.Errorf("nodeBoards[%s].shots requires up to three referenceAssetIds", nodeID)
+					}
+					seen := map[string]bool{}
+					for _, id := range ids {
+						if strings.TrimSpace(id) == "" || seen[id] {
+							return fmt.Errorf("nodeBoards[%s].shots has invalid referenceAssetIds", nodeID)
+						}
+						seen[id] = true
 					}
 				}
 				var prompt string

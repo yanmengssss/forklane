@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -29,17 +30,35 @@ type omniaTask struct {
 
 // generateOmniaKey creates an idempotent media task and waits for its PNG asset.
 func (g *ImageGenerator) generateOmniaKey(ctx context.Context, prompt, requestID string) ([]byte, error) {
+	return g.generateOmniaKeyWithReferences(ctx, prompt, requestID, nil)
+}
+
+// generateOmniaKeyWithReferences submits text generation or an edit with compact inline references.
+func (g *ImageGenerator) generateOmniaKeyWithReferences(ctx context.Context, prompt, requestID string, references [][]byte) ([]byte, error) {
 	if strings.TrimSpace(requestID) == "" {
 		return nil, errors.New("image request ID is required")
 	}
 	endpoint := g.config.URL()
+	input := map[string]any{"prompt": prompt}
+	operation := "generate"
+	if len(references) > 0 {
+		operation = "edit"
+		images := make([]map[string]string, 0, len(references))
+		for _, data := range references {
+			images = append(images, map[string]string{"data": base64.StdEncoding.EncodeToString(data), "mime_type": "image/jpeg"})
+		}
+		input["images"] = images
+	}
 	body, err := json.Marshal(map[string]any{
-		"model": g.config.Model, "type": "image", "operation": "generate",
-		"input":      map[string]string{"prompt": prompt},
+		"model": g.config.Model, "type": "image", "operation": operation,
+		"input":      input,
 		"parameters": map[string]string{"size": "1536x1024", "quality": "high"},
 	})
 	if err != nil {
 		return nil, err
+	}
+	if len(body) > 950<<10 {
+		return nil, errors.New("reference image request exceeds provider size limit")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {

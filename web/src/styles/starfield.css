@@ -208,7 +208,6 @@ body { background: #080e22; }
   box-shadow: none;
 }
 .composer-context { color: #d4c6ff; background: #a99bff1f; border-radius: 7px; }
-.assistant-composer .ui-textarea { color: #f4f2ff; }
 .assistant-footnote { color: #c1c8df; }
 .assistant-dock.is-collapsed { background: #151e3b; }
 @media (max-width: 760px) {

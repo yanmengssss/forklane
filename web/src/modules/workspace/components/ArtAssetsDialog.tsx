@@ -1,108 +1,110 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
-import { Button } from "../../../components/ui";
-import { Card } from "../../../components/ui/card";
-import { Badge } from "../../../components/ui/badge";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "../../../components/ui/dialog";
+import { Button } from "../../../components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../../components/ui/tabs";
 import { message } from "../../../components/message";
 import { errorMessage } from "../../../utils/request";
+import { generateAssetVersion, listAssetLinks, listAssetSelections, selectAssetVersion } from "../api/artAssets";
 import { listChatJobs } from "../api/chat";
-import type { ChatJob } from "../types/api";
+import { ART_ASSET_KIND, ART_ASSET_LABEL, type ArtAssetKind } from "../enum/artAssets";
+import type { AssetImageLink, ChatJob } from "../types/api";
 import type { Project } from "../types/project";
-import { currentAssetImages } from "../utils/projectMedia";
-import { mediaFileUrl } from "../utils/taskPresentation";
-import { SavedPosterCard } from "./SavedPosterCard";
+import { buildArtAssets, type ArtAsset } from "../utils/artAssets";
+import { ArtAssetCard } from "./ArtAssetCard";
 
-// ArtAssetsDialog displays the art records and images already saved in this project.
-export function ArtAssetsDialog({
-  project,
-  open,
-  onOpenChange,
-}: {
-  project: Project;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
+const sections: ArtAssetKind[] = [ART_ASSET_KIND.CHARACTER, ART_ASSET_KIND.LOCATION, ART_ASSET_KIND.PROP, ART_ASSET_KIND.UNCLASSIFIED];
+
+// ArtAssetsDialog manages reusable character, location, and prop references.
+export function ArtAssetsDialog({ project, open, onOpenChange }: { project: Project; open: boolean; onOpenChange: (open: boolean) => void }) {
   const [jobs, setJobs] = useState<ChatJob[]>([]);
+  const [selections, setSelections] = useState<Record<string, string>>({});
+  const [links, setLinks] = useState<AssetImageLink[]>([]);
   const [loading, setLoading] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const assets = useMemo(() => buildArtAssets(project.revisionId, jobs, selections, links), [project.revisionId, jobs, selections, links]);
+  const visibleSections = sections.filter((kind) => assets.some((asset) => asset.kind === kind));
 
   useEffect(() => {
     if (!open || !project.revisionId) return;
     let active = true;
-    // Refresh loads current project artifacts without changing their saved versions.
+    let timer: number | undefined;
+    let failureNotified = false;
+    // Refresh reads image jobs and chosen asset versions while the library is open.
     async function refresh() {
       try {
-        const items = await listChatJobs(project.id);
-        if (active) setJobs(items);
+        const [items, chosen, associated] = await Promise.all([listChatJobs(project.id), listAssetSelections(project.id), listAssetLinks(project.id)]);
+        if (active) { setJobs(items); setSelections(chosen); setLinks(associated); }
       } catch (error) {
-        if (active) message.error(errorMessage(error));
+        if (active && !failureNotified) {
+          failureNotified = true;
+          message.warning(`资产列表暂时无法刷新，正在自动重试：${errorMessage(error)}`);
+        }
       } finally {
-        if (active) setLoading(false);
+        if (active) {
+          setLoading(false);
+          timer = window.setTimeout(() => { void refresh(); }, 5000);
+        }
       }
     }
     setJobs([]);
+    setSelections({});
+    setLinks([]);
     setLoading(true);
-    refresh();
-    const timer = window.setInterval(refresh, 5000);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
+    void refresh();
+    return () => { active = false; window.clearTimeout(timer); };
   }, [open, project.id, project.revisionId]);
 
-  const images = currentAssetImages(project.revisionId, jobs);
-  const posters = Object.entries(project.story).filter(([, scene]) => !!scene.poster);
-  const hasAssets = images.length > 0 || posters.length > 0;
+  // GenerateVersion submits an edited prompt without replacing the selected reference.
+  async function generateVersion(asset: ArtAsset, source: ChatJob, prompt: string) {
+    setBusyId(asset.id);
+    try {
+      const job = await generateAssetVersion(project.id, asset.id, source.id, prompt, crypto.randomUUID());
+      setJobs((current) => [job, ...current]);
+      setLinks((current) => [{ imageJobId: job.id, assetId: asset.id, kind: asset.kind, name: asset.name, prompt }, ...current]);
+      message.success("新版本已提交，完成后可选用");
+      return true;
+    } catch (error) { message.error(errorMessage(error)); return false; }
+    finally { setBusyId(null); }
+  }
+
+  // SelectVersion persists the chosen image for future reference.
+  async function selectVersion(asset: ArtAsset, job: ChatJob) {
+    setBusyId(asset.id);
+    try {
+      await selectAssetVersion(project.id, asset.id, job.id);
+      setSelections((current) => ({ ...current, [asset.id]: job.id }));
+      message.success("已选用参考图");
+    } catch (error) { message.error(errorMessage(error)); }
+    finally { setBusyId(null); }
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[88vh] w-[min(96vw,1050px)] max-w-none overflow-y-auto border-[#6674aa66] bg-[#111a32] text-[#f4f2ff] sm:max-w-none">
+      <DialogContent className="max-h-[90vh] w-[min(96vw,1200px)] max-w-none overflow-y-auto border-[#6674aa66] bg-[#111a32] text-[#f4f2ff] sm:max-w-none">
         <DialogHeader>
           <DialogTitle>美术资产 · {project.title}</DialogTitle>
-          <p className="text-sm text-[#aab8d4]">镜头图片 {images.filter((job) => !!job.input?.shotId).length} 张 · 共用参考图 {images.filter((job) => !job.input?.shotId).length} 张 · 上传封面 {posters.length} 张</p>
+          <p className="text-sm text-[#aab8d4]">管理人物、场景和物品的共用参考图与提示词；剧情镜头图片在各节点的分镜图库查看。</p>
         </DialogHeader>
         <div className="flex justify-end">
-          <Button
-            type="button"
-            variant="ghost"
-            aria-label="刷新美术资产"
-            onClick={() => {
-              setLoading(true);
-              listChatJobs(project.id)
-                .then(setJobs)
-                .catch((error) => message.error(errorMessage(error)))
-                .finally(() => setLoading(false));
-            }}
-          >
-            <RefreshCw size={14} /> 刷新
-          </Button>
+          <Button type="button" variant="ghost" aria-label="刷新美术资产" onClick={() => {
+            setLoading(true);
+            void Promise.all([listChatJobs(project.id), listAssetSelections(project.id), listAssetLinks(project.id)])
+              .then(([items, chosen, associated]) => { setJobs(items); setSelections(chosen); setLinks(associated); })
+              .catch((error) => message.error(errorMessage(error)))
+              .finally(() => setLoading(false));
+          }}><RefreshCw size={14} /> 刷新</Button>
         </div>
         {loading && <p role="status">正在读取资产…</p>}
-        {!hasAssets && !loading && (
-          <Card className="border-[#6674aa66] bg-[#17213d] p-4">
-            当前作品暂无美术资产。
-          </Card>
-        )}
-        {(images.length > 0 || posters.length > 0) && <section aria-label="美术图片">
-          <h3 className="mb-3 font-semibold">图片</h3>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {posters.map(([id, scene]) => (
-              <SavedPosterCard key={id} title={scene.title} imageKey={scene.poster!} />
-            ))}
-            {images.map((job) => (
-              <Card key={job.id} className="min-w-0 overflow-hidden border-[#6674aa66] bg-[#17213d] p-2">
-                <img src={mediaFileUrl(project.id, job.id)} alt={job.input?.assetId || "图片"} className="aspect-video w-full rounded-md object-cover" />
-                {job.result?.simulated && <Badge variant="outline" className="m-2">模拟测试图</Badge>}
-                <p className="line-clamp-2 p-2 text-xs text-[#c9d4eb]">{job.input?.nodeId && job.input?.shotId ? `${project.story[job.input.nodeId]?.title || job.input.nodeId} · 镜头 ${job.input.shotId}` : `共用参考 · ${job.input?.assetId || "图片"}`}</p>
-              </Card>
-            ))}
-          </div>
-        </section>}
+        {!loading && assets.length === 0 && <p className="rounded-lg bg-[#17213d] p-4 text-sm text-[#aab8d4]">当前作品还没有美术设定资产。可通过美术设定生成角色、场景和物品参考图。</p>}
+        {visibleSections.length > 0 && <Tabs defaultValue={visibleSections[0]}>
+          <TabsList className="flex h-auto flex-wrap bg-[#17213d]">
+            {visibleSections.map((kind) => <TabsTrigger key={kind} value={kind}>{ART_ASSET_LABEL[kind]} · {assets.filter((asset) => asset.kind === kind).length}</TabsTrigger>)}
+          </TabsList>
+          {visibleSections.map((kind) => <TabsContent key={kind} value={kind} className="grid gap-4 pt-3 sm:grid-cols-2 xl:grid-cols-3">
+            {assets.filter((asset) => asset.kind === kind).map((asset) => <ArtAssetCard key={asset.id} asset={asset} projectId={project.id} busy={busyId === asset.id} onGenerate={generateVersion} onSelect={selectVersion} />)}
+          </TabsContent>)}
+        </Tabs>}
       </DialogContent>
     </Dialog>
   );

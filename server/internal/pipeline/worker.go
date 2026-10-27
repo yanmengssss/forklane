@@ -302,6 +302,8 @@ func (w *Worker) chat(ctx context.Context, j d.Job) (json.RawMessage, string, er
 		role = "storyboarding"
 	} else if requested.Task == "video" {
 		role = "video-production"
+	} else if requested.Task == "assets" {
+		role = "asset-generation"
 	} else {
 		role, e = w.router.Route(routeCtx, in.Content, in.Context)
 	}

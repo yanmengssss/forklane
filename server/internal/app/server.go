@@ -108,7 +108,7 @@ func key(c *gin.Context) string { return strings.TrimSpace(c.GetHeader("Idempote
 
 // health verifies storage readiness without returning connection credentials.
 func (h handlers) health(c *gin.Context) {
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
 	defer cancel()
 	if h.deps.Ready != nil {
 		if err := h.deps.Ready(ctx); err != nil {

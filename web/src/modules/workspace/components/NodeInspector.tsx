@@ -30,6 +30,7 @@ import {
 // NodeInspector edits the selected scene and its branching choices.
 export function NodeInspector({
   id,
+  projectId,
   scene,
   story,
   onChange,
@@ -40,6 +41,7 @@ export function NodeInspector({
   media,
 }: {
   id: string;
+  projectId: string;
   scene: Scene;
   story: Story;
   onChange: (patch: Partial<Scene>) => void;
@@ -83,6 +85,7 @@ export function NodeInspector({
           </div>
         )}
         {!!media?.imageCount && <small>已生成 {media.imageCount} 张镜头图片</small>}
+        {media?.videoOutdated && <small>分镜图片已更新，当前视频仍使用旧图片；请重新生成节点视频。</small>}
       </div>
       <Tabs
         value={tab}
@@ -116,7 +119,7 @@ export function NodeInspector({
           className="inspector-content min-h-0"
           aria-label={EDITOR_TAB_LABEL[tab]}
         >
-          <ShotGallery title={scene.title} shots={media?.shots || []} />
+          <ShotGallery title={scene.title} shots={media?.shots || []} projectId={projectId} />
           <SceneImageField onUploaded={(key) => onChange({ poster: key })} />
           {tab === EDITOR_TAB.SCRIPT && (
             <>

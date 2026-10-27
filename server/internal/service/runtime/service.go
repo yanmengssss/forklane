@@ -27,6 +27,12 @@ type Repository interface {
 	AgentEvents(context.Context, d.Job) ([]domain.Event, string, error)
 	Transition(context.Context, string, string, string, string) (d.Job, error)
 	RestoreCheckpoint(context.Context, string, string, string, string, string) (workspace.Project, error)
+	AssetSelections(context.Context, string, string, string) (map[string]string, error)
+	SelectAsset(context.Context, string, string, string, string, string) error
+	AssetLinks(context.Context, string, string, string) ([]d.AssetImageLink, error)
+	AssetLink(context.Context, string, string, string, string) (d.AssetImageLink, error)
+	SetAssetLink(context.Context, string, string, string, d.AssetImageLink) error
+	RemoveAssetLink(context.Context, string, string, string, string) error
 }
 type Service struct {
 	repo         Repository
@@ -162,7 +168,7 @@ func (s *Service) resolveContext(ctx context.Context, pid, rev string, input jso
 	if selected.Scope != "all" && selected.Scope != "node" || selected.Scope == "node" && selected.NodeID == "" || selected.Scope == "all" && selected.NodeID != "" {
 		return nil, d.Fail("invalid", "生成范围必须是整个作品或一个有效节点")
 	}
-	if selected.Task != "" && selected.Task != "storyboard" && selected.Task != "video" {
+	if selected.Task != "" && selected.Task != "storyboard" && selected.Task != "video" && selected.Task != "assets" {
 		return nil, d.Fail("invalid", "不支持的创作任务")
 	}
 	snapshot := map[string]any{"inputRevisionId": rev, "scope": selected.Scope}
@@ -241,6 +247,36 @@ func (s *Service) validateGeneration(ctx context.Context, owner, pid, rev string
 		}
 		if utf8.RuneCountInString(in.Subtitle) > 200 || in.DurationSeconds < 0 || in.DurationSeconds > 10 || in.DurationSeconds == 0 && in.Subtitle != "" {
 			return d.Fail("invalid", "镜头字幕或时长无效")
+		}
+		if in.AssetKind != "" {
+			if in.AssetKind != "character" && in.AssetKind != "location" && in.AssetKind != "prop" && in.AssetKind != "unclassified" || strings.TrimSpace(in.AssetID) == "" || strings.TrimSpace(in.AssetName) == "" || utf8.RuneCountInString(in.AssetName) > 120 || in.SourceJobID == "" {
+				return d.Fail("invalid", "资产类型、名称或来源无效")
+			}
+		}
+		if len(in.ReferenceImageJobIDs) > 3 {
+			return d.Fail("invalid", "每张图片最多引用 3 张美术参考图")
+		}
+		seenReferences := map[string]bool{}
+		for _, id := range in.ReferenceImageJobIDs {
+			if seenReferences[id] {
+				return d.Fail("invalid", "参考图不能重复")
+			}
+			seenReferences[id] = true
+			image, err := s.repo.Job(ctx, owner, pid, id)
+			if err != nil {
+				return err
+			}
+			var reference d.GenerationInput
+			if json.Unmarshal(image.Input, &reference) != nil {
+				return d.Fail("invalid", "参考图资料无效")
+			}
+			link, err := s.repo.AssetLink(ctx, owner, pid, rev, id)
+			if err != nil {
+				return err
+			}
+			if _, err := s.artAssetImage(ctx, owner, pid, rev, link.AssetID, id); err != nil {
+				return err
+			}
 		}
 	case d.Video:
 		if in.Prompt != "" || len(in.ImageJobIDs) < 1 || len(in.ImageJobIDs) > 12 || in.SecondsPerImage < 1 || in.SecondsPerImage > 10 {

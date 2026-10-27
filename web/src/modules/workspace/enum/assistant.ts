@@ -9,6 +9,7 @@ export const CREATIVE_SCOPE = {
 export const CREATIVE_TASK = {
   STORYBOARD: "storyboard",
   VIDEO: "video",
+  ASSETS: "assets",
 } as const;
 export const CHAT_ROLE_LABEL = Object.freeze({
   [CHAT_ROLE.USER]: "你",
@@ -38,6 +39,7 @@ export const CHAT_ROLE_DELIVERABLE_LABELS: Record<string, Record<string, string>
     referencePlan: "参考图计划",
     imagePrompts: "生图提示词",
   },
+  "asset-generation": { assetPrompts: "资产生图提示词" },
   storyboarding: {
     nodeBoards: "节点分镜",
     assetReferences: "素材引用",
@@ -50,6 +52,7 @@ export const CHAT_AGENT_LABELS: Record<string, string> = {
   "story-planning": "故事策划",
   screenplay: "剧本",
   "art-direction": "美术设定",
+  "asset-generation": "资产生成",
   storyboarding: "分镜",
   "video-production": "视频制作",
 };

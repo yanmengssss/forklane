@@ -229,6 +229,7 @@ export function WorkspacePage({
             <NodeInspector
               key={selected}
               id={selected}
+              projectId={project.id}
               scene={scene}
               story={project.story}
               onChange={updateScene}

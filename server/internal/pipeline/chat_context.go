@@ -29,7 +29,9 @@ func (w *Worker) chatModel(ctx context.Context, j d.Job, in d.SendInput, role st
 func (w *Worker) chatModelWithMemory(ctx context.Context, j d.Job, in d.SendInput, role string, history []d.Message, memory ConversationMemory) (agent.Model, error) {
 	messages := []agent.ChatMessage{}
 	if role == "storyboarding" {
-		messages = append(messages, agent.ChatMessage{Role: "system", Content: "你负责根据当前版本的剧本逐节点创作可制作的分镜。按人物行动、场景变化、情绪与互动选择决定镜头数量；每镜写不同的叙事目的、可见动作、构图与可直接生图的 imagePrompt。保持同一人物和场景的连续性，严格遵守后续交付格式与节点范围。"})
+		messages = append(messages, agent.ChatMessage{Role: "system", Content: "你负责根据当前版本的剧本逐节点创作可制作的分镜。按人物行动、场景变化、情绪与互动选择决定镜头数量；每镜写不同的叙事目的、可见动作、构图与可直接生图的 imagePrompt。保持同一人物和场景的连续性。每个镜头若涉及已选用的美术资产，在 referenceAssetIds 中列出 selectedArtAssets 的键（稳定 assetId），绝不能填写图片任务 ID；最多三个，不相关或尚未完成的资产不要引用。严格遵守后续交付格式与节点范围。"})
+	} else if role == "asset-generation" {
+		messages = append(messages, agent.ChatMessage{Role: "system", Content: "你负责为当前作品建立可复用的人物、场景和物品图片资产。按当前剧本与美术设定选择真正需要保持一致的对象，输出稳定 assetId、类型、名称和可直接生图的提示词。不要把剧情节点的每张分镜图当成资产，也不要修改剧情图。"})
 	} else if strings.Contains(string(in.Context), `"nodeId"`) {
 		messages = append(messages, agent.ChatMessage{Role: "system", Content: `若用户明确要求修改当前选中片段的标题、台词或已有选项文案，只输出 JSON：{"reply":"简短说明","proposal":{"nodeId":"当前选中节点ID","title":"可选的新标题","lines":["可选的完整台词列表"],"choiceTexts":[{"id":"已有选项ID","text":"新文案"}]}}。proposal 只包含需要修改的字段。若用户要求新增分支、节点、结局或修改连线，输出 {"reply":"简短总结","story":完整的修改后剧情图}；story 必须包含 start 和所有仍需保留的节点，使用 title、chapter、lines、choices、ending 字段，每个非结局节点有真实选择，所有节点可达且无环。选择数量、路线和结局按主题变化，避免机械二选一和频繁汇合。若只是提问或范围不明确，输出普通答复或仅包含 reply 的 JSON。不要声称已应用画布。`})
 	} else {
@@ -75,6 +77,39 @@ func (w *Worker) chatModelWithMemory(ctx context.Context, j d.Job, in d.SendInpu
 		selected = json.RawMessage(`{"notice":"选中片段超出上下文限制"}`)
 	}
 	data := map[string]any{"revisionId": j.InputRevisionID, "selected": selected, "role": role}
+	if role == "storyboarding" {
+		if source, ok := w.queue.(interface {
+			AssetSelections(context.Context, string, string, string) (map[string]string, error)
+		}); ok {
+			chosen, err := source.AssetSelections(ctx, j.Owner, j.ProjectID, j.InputRevisionID)
+			if err != nil {
+				return nil, err
+			}
+			refs := map[string]map[string]string{}
+			for assetID := range chosen {
+				refs[assetID] = map[string]string{}
+			}
+			if catalog, ok := w.queue.(interface {
+				AssetLinks(context.Context, string, string, string) ([]d.AssetImageLink, error)
+			}); ok {
+				links, err := catalog.AssetLinks(ctx, j.Owner, j.ProjectID, j.InputRevisionID)
+				if err != nil {
+					return nil, err
+				}
+				for _, link := range links {
+					if chosen[link.AssetID] != link.ImageJobID || len(refs) >= 40 {
+						continue
+					}
+					prompt := link.Prompt
+					if len([]rune(prompt)) > 300 {
+						prompt = string([]rune(prompt)[:300])
+					}
+					refs[link.AssetID] = map[string]string{"kind": link.Kind, "name": link.Name, "prompt": prompt}
+				}
+			}
+			data["selectedArtAssets"] = refs
+		}
+	}
 	if needsWholeStory(role, in) {
 		bounded := boundedStory(nodes)
 		data["story"] = bounded
@@ -176,10 +211,12 @@ func roleDependencies(role string) []string {
 		return []string{"story-planning"}
 	case "art-direction":
 		return []string{"screenplay", "story-planning"}
+	case "asset-generation":
+		return []string{"screenplay", "art-direction", "story-planning"}
 	case "storyboarding":
-		return []string{"screenplay", "art-direction"}
+		return []string{"screenplay", "art-direction", "asset-generation"}
 	case "video-production":
-		return []string{"screenplay", "art-direction", "storyboarding"}
+		return []string{"screenplay", "art-direction", "asset-generation", "storyboarding"}
 	default:
 		return nil
 	}

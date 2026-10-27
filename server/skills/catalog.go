@@ -16,6 +16,7 @@ var names = map[string]bool{
 	"story-planning":        true,
 	"screenplay":            true,
 	"art-direction":         true,
+	"asset-generation":      true,
 	"storyboarding":         true,
 	"video-production":      true,
 	"creative-partner":      true,

@@ -29,7 +29,38 @@ func (w *Worker) executeMedia(ctx context.Context, job d.Job) (json.RawMessage, 
 		}
 		// A user retry gets a fresh provider task while repeated work within one attempt keeps its key.
 		requestID := fmt.Sprintf("%s:%d", job.ID, job.Attempts)
-		data, err := w.media.Images.Generate(ctx, input.Prompt, requestID)
+		var data []byte
+		var err error
+		if len(input.ReferenceImageJobIDs) == 0 {
+			data, err = w.media.Images.Generate(ctx, input.Prompt, requestID)
+		} else {
+			generator, ok := w.media.Images.(interface {
+				GenerateWithReferences(context.Context, string, string, [][]byte) ([]byte, error)
+			})
+			if !ok || w.media.Jobs == nil {
+				return nil, "", errors.New("image reference editing is not configured")
+			}
+			references := make([][]byte, 0, len(input.ReferenceImageJobIDs))
+			for _, id := range input.ReferenceImageJobIDs {
+				imageJob, lookupErr := w.media.Jobs.Job(ctx, job.Owner, job.ProjectID, id)
+				if lookupErr != nil {
+					return nil, "", lookupErr
+				}
+				if imageJob.Kind != d.Image || imageJob.Status != d.Succeeded || imageJob.InputRevisionID != job.InputRevisionID {
+					return nil, "", errors.New("reference image is unavailable")
+				}
+				path, pathErr := w.media.Files.Path(imageJob)
+				if pathErr != nil {
+					return nil, "", pathErr
+				}
+				jpegData, prepareErr := compactReferenceImage(path)
+				if prepareErr != nil {
+					return nil, "", prepareErr
+				}
+				references = append(references, jpegData)
+			}
+			data, err = generator.GenerateWithReferences(ctx, input.Prompt, requestID, references)
+		}
 		if err != nil {
 			var statusError interface{ StatusCode() int }
 			if errors.As(err, &statusError) && statusError.StatusCode() == 503 {

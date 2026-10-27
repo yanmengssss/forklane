@@ -94,19 +94,30 @@ type VideoFrame struct {
 	DurationSeconds int    `json:"durationSeconds"`
 }
 type GenerationInput struct {
-	Mode            string       `json:"mode"`
-	InputRevisionID string       `json:"inputRevisionId"`
-	SourceJobID     string       `json:"sourceJobId,omitempty"`
-	BatchID         string       `json:"batchId,omitempty"`
-	AssetID         string       `json:"assetId,omitempty"`
-	NodeID          string       `json:"nodeId,omitempty"`
-	ShotID          string       `json:"shotId,omitempty"`
-	Subtitle        string       `json:"subtitle,omitempty"`
-	DurationSeconds int          `json:"durationSeconds,omitempty"`
-	Prompt          string       `json:"prompt,omitempty"`
-	ImageJobIDs     []string     `json:"imageJobIds,omitempty"`
-	SecondsPerImage int          `json:"secondsPerImage,omitempty"`
-	Frames          []VideoFrame `json:"frames,omitempty"`
+	Mode                 string       `json:"mode"`
+	InputRevisionID      string       `json:"inputRevisionId"`
+	SourceJobID          string       `json:"sourceJobId,omitempty"`
+	BatchID              string       `json:"batchId,omitempty"`
+	AssetID              string       `json:"assetId,omitempty"`
+	AssetKind            string       `json:"assetKind,omitempty"`
+	AssetName            string       `json:"assetName,omitempty"`
+	NodeID               string       `json:"nodeId,omitempty"`
+	ShotID               string       `json:"shotId,omitempty"`
+	Subtitle             string       `json:"subtitle,omitempty"`
+	DurationSeconds      int          `json:"durationSeconds,omitempty"`
+	Prompt               string       `json:"prompt,omitempty"`
+	ReferenceImageJobIDs []string     `json:"referenceImageJobIds,omitempty"`
+	ImageJobIDs          []string     `json:"imageJobIds,omitempty"`
+	SecondsPerImage      int          `json:"secondsPerImage,omitempty"`
+	Frames               []VideoFrame `json:"frames,omitempty"`
+}
+
+type AssetImageLink struct {
+	ImageJobID string `json:"imageJobId"`
+	AssetID    string `json:"assetId"`
+	Kind       string `json:"kind"`
+	Name       string `json:"name"`
+	Prompt     string `json:"prompt"`
 }
 
 // CheckTransition validates the supported user-triggered job state changes.

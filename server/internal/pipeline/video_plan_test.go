@@ -44,6 +44,20 @@ func TestBuildVideoPlansWaitsForNewestBatch(t *testing.T) {
 	}
 }
 
+// TestBuildVideoPlansUsesLatestShotVersion keeps one frame per shot after prompt regeneration.
+func TestBuildVideoPlansUsesLatestShotVersion(t *testing.T) {
+	story := map[string]json.RawMessage{"start": json.RawMessage(`{}`)}
+	jobs := []d.Job{
+		videoImageJob("revised-a", "start", "s01", "same"),
+		videoImageJob("old-b", "start", "s02", "same"),
+		videoImageJob("old-a", "start", "s01", "same"),
+	}
+	plans, err := buildVideoPlans(mediaScope{Scope: "node", NodeID: "start"}, story, jobs, "revision")
+	if err != nil || len(plans) != 1 || len(plans[0].ImageJobIDs) != 2 || plans[0].ImageJobIDs[0] != "revised-a" || plans[0].ImageJobIDs[1] != "old-b" {
+		t.Fatalf("wrong regenerated shot versions: %+v %v", plans, err)
+	}
+}
+
 // videoImageJob makes an image record in newest-first job order for planner tests.
 func videoImageJob(id, node, shot, batch string) d.Job {
 	duration := 3

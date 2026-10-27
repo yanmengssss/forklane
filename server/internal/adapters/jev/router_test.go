@@ -24,7 +24,7 @@ func TestRoute(t *testing.T) {
 				Criteria map[string]string `json:"criteria"`
 			} `json:"questions"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.Model != "jev-latest" || input.Questions["route"].Type != "choice" || len(input.Questions["route"].Criteria) != 6 || !strings.Contains(string(input.State["message"]), "分镜") {
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil || input.Model != "jev-latest" || input.Questions["route"].Type != "choice" || len(input.Questions["route"].Criteria) != 7 || !strings.Contains(string(input.State["message"]), "分镜") {
 			t.Errorf("invalid request: %+v %v", input, err)
 		}
 		w.Write([]byte(`{"answers":{"route":{"type":"choice","choice":"storyboarding","confidence":0.92}}}`))

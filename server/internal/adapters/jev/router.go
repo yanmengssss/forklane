@@ -19,12 +19,13 @@ var criteria = map[string]string{
 	"story-planning":   "世界设定、人物关系、核心冲突、分支结构和结局目标。",
 	"screenplay":       "创作或重写剧情、剧本、剧情节点、旁白对白、玩家选项、条件和选择后果；要求修复单选节点或调整整部剧情也属于此职责。",
 	"art-direction":    "统一画风、角色外观、场景和道具的视觉设定。",
+	"asset-generation": "生成可复用的人物、场景和物品图片资产，编写并提交逐资产生图提示词。",
 	"storyboarding":    "镜头顺序、画面动作、旁白对应和声音提示。",
 	"video-production": "使用已完成的分镜图片编排节点视频，并提交视频制作任务。",
 	"creative-partner": "解释作品、讨论想法，或意图不明确且未要求实际改写内容的普通对话。",
 }
 
-// Router evaluates one user message against the five creative responsibilities.
+// Router evaluates one user message against the configured creative responsibilities.
 type Router struct {
 	endpoint string
 	model    string

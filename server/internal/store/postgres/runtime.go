@@ -126,6 +126,18 @@ func (r *Runtime) Enqueue(ctx context.Context, j d.Job, key string, m *d.Message
 	if e != nil {
 		return d.Job{}, e
 	}
+	if j.Kind == d.Image {
+		var input d.GenerationInput
+		if e = json.Unmarshal(j.Input, &input); e != nil {
+			return d.Job{}, e
+		}
+		if input.AssetKind != "" {
+			_, e = tx.Exec(ctx, `INSERT INTO fl_art_asset_images(image_job_id,project_id,revision_id,asset_id,kind,name,prompt,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, j.ID, j.ProjectID, j.InputRevisionID, input.AssetID, input.AssetKind, input.AssetName, input.Prompt, j.CreatedAt)
+			if e != nil {
+				return d.Job{}, e
+			}
+		}
+	}
 	if m != nil {
 		var revision string
 		var positions []byte

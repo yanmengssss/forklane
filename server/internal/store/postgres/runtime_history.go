@@ -37,7 +37,7 @@ func (r *Runtime) RoleDeliverables(ctx context.Context, j d.Job) (map[string]jso
 	rows, err := r.pool.Query(ctx, `SELECT DISTINCT ON (result->>'roleSkill') result->>'roleSkill', result->'deliverable'
  FROM fl_jobs WHERE project_id=$1 AND owner_id=$2 AND input_revision_id=$3
  AND kind='chat' AND status='succeeded' AND visible AND id<>$4 AND created_at<$5
- AND result->>'roleSkill' IN ('story-planning','screenplay','art-direction','storyboarding')
+ AND result->>'roleSkill' IN ('story-planning','screenplay','art-direction','asset-generation','storyboarding')
  AND jsonb_typeof(result->'deliverable')='object'
  ORDER BY result->>'roleSkill', created_at DESC, id DESC`, j.ProjectID, j.Owner, j.InputRevisionID, j.ID, j.CreatedAt)
 	if err != nil {

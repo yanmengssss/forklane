@@ -97,3 +97,14 @@ func (g *ImageGenerator) Generate(ctx context.Context, prompt, requestID string)
 	}
 	return decoded, nil
 }
+
+// GenerateWithReferences edits selected art images into a new image on the supported provider.
+func (g *ImageGenerator) GenerateWithReferences(ctx context.Context, prompt, requestID string, references [][]byte) ([]byte, error) {
+	if strings.TrimSpace(g.config.Key) == "" || g.config.Validate() != nil {
+		return nil, errors.New("image provider is not configured")
+	}
+	if g.config.Provider != "omniakey" {
+		return nil, errors.New("configured image provider does not support reference editing")
+	}
+	return g.generateOmniaKeyWithReferences(ctx, prompt, requestID, references)
+}
