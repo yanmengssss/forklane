@@ -32,7 +32,7 @@ type Dependencies struct {
 
 type handlers struct{ deps Dependencies }
 
-// NewRouter assembles local-only HTTP transport without executing business operations directly.
+// NewRouter assembles HTTP transport without executing business operations directly.
 func NewRouter(deps Dependencies) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()

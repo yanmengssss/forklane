@@ -23,7 +23,7 @@ go run ./cmd/server
 go run ./cmd/worker
 ```
 
-Go 版本为 1.26；启动时自动执行嵌入的 SQL 迁移。API 默认 `127.0.0.1:8080`，仅允许本机监听。用户通过现有用户中心登录，服务端验证会话并以用户中心的 `userId` 隔离作品。以上是专用本地数据库默认凭据；当前模式不用于公网部署。
+Go 版本为 1.26；启动时自动执行嵌入的 SQL 迁移。API 默认 `127.0.0.1:8080`。k3s 部署设置 `FORKLANE_CLUSTER_MODE=1` 和 `LISTEN_ADDR=0.0.0.0:8080`，通过 ClusterIP Service 与前端反向代理访问；浏览器 Host 和 Origin 只接受 `auth.publicOrigin` 指定的公开地址。用户通过现有用户中心登录，服务端验证会话并以用户中心的 `userId` 隔离作品。本地默认数据库凭据仅用于开发，集群使用独立数据库用户和 Secret，见 [k3s 部署说明](../deploy/k3s/README.md)。
 
 ## 分层
 
