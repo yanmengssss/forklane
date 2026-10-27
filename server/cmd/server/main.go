@@ -67,8 +67,9 @@ func main() {
 		address = "127.0.0.1:8080"
 	}
 	host, _, err := net.SplitHostPort(address)
-	if err != nil || !(host == "127.0.0.1" || host == "::1" || host == "localhost") {
-		slog.Error("local_mode_requires_loopback_bind")
+	clusterBind := os.Getenv("FORKLANE_CLUSTER_MODE") == "1" && (host == "0.0.0.0" || host == "::")
+	if err != nil || !(host == "127.0.0.1" || host == "::1" || host == "localhost" || clusterBind) {
+		slog.Error("bind_address_not_allowed")
 		os.Exit(1)
 	}
 	artifacts := artifact.New(files)

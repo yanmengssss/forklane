@@ -1,0 +1,174 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: forklane-files
+  namespace: app
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: forklane-core
+  namespace: app
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: forklane-core
+  template:
+    metadata:
+      labels:
+        app: forklane-core
+    spec:
+      securityContext:
+        fsGroup: 10001
+      containers:
+        - name: api
+          image: 10.43.161.212:5000/forklane/server:main
+          imagePullPolicy: Always
+          command: ["/usr/local/bin/forklane-server"]
+          ports:
+            - containerPort: 8080
+              name: http
+          env:
+            - name: LISTEN_ADDR
+              value: 0.0.0.0:8080
+            - name: FORKLANE_CLUSTER_MODE
+              value: "1"
+            - name: FORKLANE_CONFIG
+              value: /app/config.json
+            - name: FORKLANE_MEDIA_DIR
+              value: /data/media
+            - name: FORKLANE_EXPORT_DIR
+              value: /data/exports
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: forklane-runtime
+                  key: DATABASE_URL
+          volumeMounts:
+            - name: config
+              mountPath: /app/config.json
+              subPath: config.json
+              readOnly: true
+            - name: files
+              mountPath: /data
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: http
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+        - name: worker
+          image: 10.43.161.212:5000/forklane/server:main
+          imagePullPolicy: Always
+          command: ["/usr/local/bin/forklane-worker"]
+          env:
+            - name: FORKLANE_CONFIG
+              value: /app/config.json
+            - name: FORKLANE_MEDIA_DIR
+              value: /data/media
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: forklane-runtime
+                  key: DATABASE_URL
+          volumeMounts:
+            - name: config
+              mountPath: /app/config.json
+              subPath: config.json
+              readOnly: true
+            - name: files
+              mountPath: /data
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+      volumes:
+        - name: config
+          secret:
+            secretName: forklane-runtime
+            items:
+              - key: config.json
+                path: config.json
+        - name: files
+          persistentVolumeClaim:
+            claimName: forklane-files
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: forklane-api
+  namespace: app
+spec:
+  selector:
+    app: forklane-core
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: forklane-web
+  namespace: app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: forklane-web
+  template:
+    metadata:
+      labels:
+        app: forklane-web
+    spec:
+      containers:
+        - name: web
+          image: 10.43.161.212:5000/forklane/web:main
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 80
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: forklane-web
+  namespace: app
+spec:
+  selector:
+    app: forklane-web
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

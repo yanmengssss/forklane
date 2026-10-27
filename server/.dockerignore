@@ -1,0 +1,6 @@
+.git
+.run
+config.private.json
+config.local.json
+*.log
+*.exe

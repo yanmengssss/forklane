@@ -49,6 +49,8 @@ node scripts/backend-smoke.mjs
 
 Go 检查见 [后端说明](server/README.md)，验收结果见 [联调记录](BACKEND_INTEGRATION.md)，整体设计见 [后端技术方案](BACKEND_TECHNICAL_PLAN.md)。
 
+k3s 容器、Service 和持久化配置见 [部署说明](deploy/k3s/README.md)。
+
 ## 当前边界
 
 当前支持登录、对话生成和修改剧情图、媒体任务，以及单文件 HTML 导出。OpenAI 兼容聊天适配器已经实现，配置和验证范围见 [模型配置](server/OPENAI_CONFIGURATION.md)。导出文件目前只在本机 API 上供作者打开或下载；公开分享链接尚未实现。主题输入先创建起始草稿；随后可通过对话生成完整剧情。
