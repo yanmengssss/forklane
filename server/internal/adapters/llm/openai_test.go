@@ -83,6 +83,26 @@ func TestOpenAIStoryStreamingRetainsLongAnswers(t *testing.T) {
 	}
 }
 
+// TestOpenAIEmptyStreamRetry distinguishes transient empty completions from permanent stops.
+func TestOpenAIEmptyStreamRetry(t *testing.T) {
+	for _, tc := range []struct {
+		name, stream string
+		retryable    bool
+	}{
+		{"empty stop", "data: {\"choices\":[{\"delta\":{\"content\":\"\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", true},
+		{"missing finish", "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\ndata: [DONE]\n\n", true},
+		{"content filter", "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"content_filter\"}]}\n\ndata: [DONE]\n\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := readStream(strings.NewReader(tc.stream), func(string) {})
+			var retryable agent.RetryableModelError
+			if err == nil || errors.As(err, &retryable) != tc.retryable {
+				t.Fatalf("stream retry classification: %v", err)
+			}
+		})
+	}
+}
+
 // TestOpenAIRetryClassification separates transient statuses from permanent client failures.
 func TestOpenAIRetryClassification(t *testing.T) {
 	for _, status := range []int{401, 429, 503} {

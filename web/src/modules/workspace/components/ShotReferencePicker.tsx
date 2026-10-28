@@ -8,13 +8,14 @@ type Props = {
   assets: AssetImageLink[];
   selectedIds: string[];
   onChange: (ids: string[]) => void;
+  loading?: boolean;
 };
 
 // ShotReferencePicker displays reusable art assets as directly selectable storyboard references.
-export function ShotReferencePicker({ shotId, assets, selectedIds, onChange }: Props) {
+export function ShotReferencePicker({ shotId, assets, selectedIds, onChange, loading = false }: Props) {
   return <section className="space-y-2" aria-label="关联角色、场景和道具">
     <p className="text-xs font-medium text-[#b6c4e2]">关联角色 / 场景 / 道具</p>
-    {assets.length ? <div className="flex flex-wrap gap-2">
+    {loading ? <p className="text-xs text-[#aab8d4]" role="status">正在加载美术资产…</p> : assets.length ? <div className="flex flex-wrap gap-2">
       {assets.map((asset) => {
         const checked = selectedIds.includes(asset.assetId);
         const id = `shot-ref-${shotId}-${asset.assetId}`;

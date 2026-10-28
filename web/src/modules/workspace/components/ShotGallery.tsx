@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "../../../components/ui";
 import { Badge } from "../../../components/ui/badge";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../../components/ui/dialog";
 import { Label } from "../../../components/ui/label";
 import { Textarea } from "../../../components/ui/textarea";
 import { message } from "../../../components/message";
@@ -20,6 +20,7 @@ export function ShotGallery({ title, shots, projectId }: { title: string; shots:
   const [editing, setEditing] = useState(false);
   const [prompt, setPrompt] = useState("");
   const [links, setLinks] = useState<AssetImageLink[]>([]);
+  const [loadedProjectId, setLoadedProjectId] = useState<string | null>(null);
   const [referenceAssetIds, setReferenceAssetIds] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const active = selected === null ? null : shots[selected];
@@ -27,22 +28,20 @@ export function ShotGallery({ title, shots, projectId }: { title: string; shots:
     setEditing(false);
     setPrompt(active?.prompt || "");
     setReferenceAssetIds(active?.referenceAssetIds || []);
-  }, [active?.id, active?.prompt, active?.referenceAssetIds]);
+  }, [active?.id]);
   useEffect(() => {
-    if (selected === null) return;
     let current = true;
-    setLinks([]);
     void listAssetLinks(projectId)
-      .then((items) => { if (current) setLinks(items); })
-      .catch((error) => { if (current) message.error(errorMessage(error)); });
+      .then((items) => { if (current) { setLinks(items); setLoadedProjectId(projectId); } })
+      .catch((error) => { if (current) { setLoadedProjectId(projectId); message.error(errorMessage(error)); } });
     return () => { current = false; };
-  }, [projectId, selected]);
-  const assets = availableShotAssets(links);
+  }, [projectId]);
+  const assetsLoading = loadedProjectId !== projectId;
+  const assets = assetsLoading ? [] : availableShotAssets(links);
   const referencesChanged = active && [...referenceAssetIds].sort().join("\0") !== [...(active.referenceAssetIds || [])].sort().join("\0");
 
-  // SubmitPrompt generates a replacement image for the selected storyboard frame.
-  async function submitPrompt(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  // RegenerateShot submits the selected frame's current prompt and asset references as a new image version.
+  async function regenerateShot() {
     if (!active || !prompt.trim()) return;
     setSubmitting(true);
     try {
@@ -76,11 +75,12 @@ export function ShotGallery({ title, shots, projectId }: { title: string; shots:
       </div>
       {shots.some((shot) => shot.simulated) && <p className="mt-2 text-xs text-[#acb9d4]">当前图片为生图模拟素材</p>}
       <Dialog open={selected !== null} onOpenChange={(open) => { if (!open) setSelected(null); }}>
-        <DialogContent className="max-h-[95vh] w-[min(96vw,1000px)] max-w-none overflow-y-auto border-[#6674aa66] bg-[#111a32] text-[#f4f2ff] sm:max-w-none">
-          <DialogHeader>
+        <DialogContent className="flex max-h-[95vh] w-[min(96vw,1000px)] max-w-none flex-col gap-3 overflow-hidden border-[#6674aa66] bg-[#111a32] text-[#f4f2ff] sm:max-w-none">
+          <DialogHeader className="shrink-0">
             <DialogTitle>{title} · 镜头 {selected === null ? "" : selected + 1}/{shots.length}</DialogTitle>
             <DialogDescription>{active?.simulated ? "生图模拟素材" : "已生成的分镜图片"}</DialogDescription>
           </DialogHeader>
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
           {active && <img src={active.url} alt={`${title}的第 ${selected! + 1} 张分镜图`} className="max-h-[55vh] w-full rounded-lg object-contain" />}
           {active && <p className="text-sm text-[#e8eaff]">字幕：{active.subtitle || "当前镜头未标注字幕"} · 展示 {active.durationSeconds || 4} 秒</p>}
           {active && <section className="space-y-2">
@@ -88,21 +88,29 @@ export function ShotGallery({ title, shots, projectId }: { title: string; shots:
               <Label htmlFor={`shot-prompt-${active.id}`}>生图提示词</Label>
               {!editing && <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(true)}>修改提示词</Button>}
             </div>
-            {editing ? <form onSubmit={(event) => void submitPrompt(event)} className="space-y-3">
+            {editing ? <form id={`shot-regenerate-${active.id}`} onSubmit={(event) => { event.preventDefault(); void regenerateShot(); }} className="space-y-3">
               <Textarea id={`shot-prompt-${active.id}`} value={prompt} onChange={(event) => setPrompt(event.target.value)} maxLength={4000} rows={5} className="resize-y border-transparent bg-[#101a33] px-3 py-3 focus-visible:border-transparent focus-visible:ring-2" />
-              <ShotReferencePicker shotId={active.id} assets={assets} selectedIds={referenceAssetIds} onChange={setReferenceAssetIds} />
-              <div className="flex gap-2"><Button type="submit" disabled={submitting || !prompt.trim()}>重新生成此镜头</Button><Button type="button" variant="ghost" onClick={() => { setEditing(false); setReferenceAssetIds(active.referenceAssetIds || []); }}>取消</Button></div>
+              <ShotReferencePicker shotId={active.id} assets={assets} selectedIds={referenceAssetIds} onChange={setReferenceAssetIds} loading={assetsLoading} />
             </form> : <>
               <p id={`shot-prompt-${active.id}`} className="max-h-28 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-[#101a33] p-3 text-sm">{active.prompt || "暂无提示词"}</p>
-              <ShotReferencePicker shotId={active.id} assets={assets} selectedIds={referenceAssetIds} onChange={(ids) => { setReferenceAssetIds(ids); setEditing(true); }} />
+              <ShotReferencePicker shotId={active.id} assets={assets} selectedIds={referenceAssetIds} onChange={(ids) => { setReferenceAssetIds(ids); setEditing(true); }} loading={assetsLoading} />
             </>}
           </section>}
-          {referencesChanged && <p className="text-xs text-[#b6c4e2]">关联资产将在重新生成此镜头时用于生图。</p>}
-          <div className="flex items-center justify-between">
+          </div>
+          <DialogFooter className="-mx-4 -mb-4 shrink-0 flex-col gap-2 border-t border-[#6674aa55] bg-[#111a32] px-4 py-3 sm:flex-col">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-[#b6c4e2]">{referencesChanged ? "资产选择将在重新生图时生效" : "重新生图会创建此镜头的新版本"}</p>
+              <div className="flex items-center gap-2">
+                {editing && <Button type="button" variant="ghost" onClick={() => { setEditing(false); setPrompt(active?.prompt || ""); setReferenceAssetIds(active?.referenceAssetIds || []); }}>取消修改</Button>}
+                <Button type={editing ? "submit" : "button"} form={editing ? `shot-regenerate-${active?.id}` : undefined} disabled={submitting || !prompt.trim()} onClick={editing ? undefined : () => void regenerateShot()}>{submitting ? "正在提交…" : editing ? "保存修改并重新生图" : "重新生图"}</Button>
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-2">
             <Button type="button" variant="secondary" disabled={selected === 0} onClick={() => setSelected((value) => value === null ? null : value - 1)}><ChevronLeft size={16} /> 上一镜</Button>
             <span className="text-xs text-[#acb9d4]">{active?.shotId}</span>
             <Button type="button" variant="secondary" disabled={selected === shots.length - 1} onClick={() => setSelected((value) => value === null ? null : value + 1)}>下一镜 <ChevronRight size={16} /></Button>
-          </div>
+            </div>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </section>

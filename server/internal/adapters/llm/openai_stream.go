@@ -17,6 +17,7 @@ func readStream(body io.Reader, observe func(string)) (agent.ModelOutput, error)
 	scanner.Buffer(make([]byte, 4096), 1<<20)
 	var answer, finish string
 	var tokens int
+	var done bool
 	observe("")
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
@@ -25,6 +26,7 @@ func readStream(body io.Reader, observe func(string)) (agent.ModelOutput, error)
 		}
 		payload := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
 		if payload == "[DONE]" {
+			done = true
 			break
 		}
 		var chunk struct {
@@ -70,7 +72,11 @@ func readStream(body io.Reader, observe func(string)) (agent.ModelOutput, error)
 		return agent.ModelOutput{}, fmt.Errorf("chat completion stream read failed: %w", scanner.Err())
 	}
 	if finish != "stop" || strings.TrimSpace(answer) == "" {
-		return agent.ModelOutput{}, errors.New("model returned no complete text answer")
+		err := fmt.Errorf("model returned no complete text answer (finish=%q, bytes=%d, tokens=%d, done=%t)", finish, len(answer), tokens, done)
+		if finish == "" || finish == "stop" && strings.TrimSpace(answer) == "" {
+			return agent.ModelOutput{}, agent.RetryableModelError{Err: err}
+		}
+		return agent.ModelOutput{}, err
 	}
 	observe(answer)
 	return agent.ModelOutput{Answer: answer, Tokens: tokens, FinishReason: finish}, nil
