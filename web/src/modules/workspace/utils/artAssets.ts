@@ -11,10 +11,13 @@ export type ArtAsset = {
   selected?: ChatJob;
 };
 
-// AvailableShotAssets returns one selectable catalog entry per asset with a completed chosen image.
-export function availableShotAssets(links: AssetImageLink[], selections: Record<string, string>) {
-  return links.filter((link) => selections[link.assetId] === link.imageJobId)
-    .sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name, "zh-CN"));
+// AvailableShotAssets lists each catalog asset once regardless of image completion or version selection.
+export function availableShotAssets(links: AssetImageLink[]) {
+  const assets = new Map<string, AssetImageLink>();
+  for (const link of links) {
+    if (!assets.has(link.assetId)) assets.set(link.assetId, link);
+  }
+  return [...assets.values()].sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name, "zh-CN"));
 }
 
 // BuildArtAssets groups durable image-to-asset links by their stable identity.

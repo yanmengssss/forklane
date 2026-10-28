@@ -61,7 +61,7 @@ func chatOutputContract(role string, input d.SendInput, job d.Job) (agent.Output
 		instruction += " assetPrompts 为可复用人物、场景或物品资产的数组；每项包含稳定 assetId、kind（character/location/prop）、name 和 1–4000 字的 prompt。不要把普通分镜图列为资产。"
 	}
 	if role == "storyboarding" {
-		instruction += " nodeBoards 以节点 ID 为键，每个节点的 shots 数组含 2 到 12 个镜头；每个镜头必须有非空 shotId、purpose、visualAction、framing、imagePrompt、subtitle 和 1 到 10 的 durationSeconds。subtitle 是该镜头实际显示的简短字幕，必须根据当前节点 lines 编写，镜头顺序与字幕顺序一致；durationSeconds 按字幕阅读和画面动作决定。imagePrompt 须可直接生图。若镜头涉及 selectedArtAssets 中已选用的人物、场景或物品，referenceAssetIds 只能填写 selectedArtAssets 的键即稳定 assetId，绝不能填写图片任务 ID；没有合适资产时填空数组。assumptions 和 issues 必须为数组；若提供 audioCues、narrationIds、characterVersionIds，须为数组。"
+		instruction += " nodeBoards 以节点 ID 为键，每个节点的 shots 数组含 2 到 12 个镜头；每个镜头必须有非空 shotId、purpose、visualAction、framing、imagePrompt、subtitle 和 1 到 10 的 durationSeconds。subtitle 是该镜头实际显示的简短字幕，必须根据当前节点 lines 编写，镜头顺序与字幕顺序一致；durationSeconds 按字幕阅读和画面动作决定。imagePrompt 须可直接生图。referenceAssetIds 从 artAssets 中选择当前镜头实际涉及的人物、场景或物品的稳定 assetId，图片尚未生成完成也可关联；绝不能填写图片任务 ID；没有合适资产时填空数组。assumptions 和 issues 必须为数组；若提供 audioCues、narrationIds、characterVersionIds，须为数组。"
 	}
 	if role == "video-production" {
 		instruction += " videoPlans 为数组，每项包含稳定 assetId、nodeId、已完成图片任务的 imageJobIds，以及每张展示秒数 secondsPerImage。"

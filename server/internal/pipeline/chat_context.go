@@ -29,7 +29,7 @@ func (w *Worker) chatModel(ctx context.Context, j d.Job, in d.SendInput, role st
 func (w *Worker) chatModelWithMemory(ctx context.Context, j d.Job, in d.SendInput, role string, history []d.Message, memory ConversationMemory) (agent.Model, error) {
 	messages := []agent.ChatMessage{}
 	if role == "storyboarding" {
-		messages = append(messages, agent.ChatMessage{Role: "system", Content: "你负责根据当前版本的剧本逐节点创作可制作的分镜。按人物行动、场景变化、情绪与互动选择决定镜头数量；每镜写不同的叙事目的、可见动作、构图与可直接生图的 imagePrompt。保持同一人物和场景的连续性。每个镜头若涉及已选用的美术资产，在 referenceAssetIds 中列出 selectedArtAssets 的键（稳定 assetId），绝不能填写图片任务 ID；不相关或尚未完成的资产不要引用。严格遵守后续交付格式与节点范围。"})
+		messages = append(messages, agent.ChatMessage{Role: "system", Content: "你负责根据当前版本的剧本逐节点创作可制作的分镜。按人物行动、场景变化、情绪与互动选择决定镜头数量；每镜写不同的叙事目的、可见动作、构图与可直接生图的 imagePrompt。保持同一人物和场景的连续性。每个镜头若涉及美术资产，在 referenceAssetIds 中列出 artAssets 的键（稳定 assetId），绝不能填写图片任务 ID；即使资产图片尚未生成完成，也应按镜头实际内容关联资产。严格遵守后续交付格式与节点范围。"})
 	} else if role == "asset-generation" {
 		messages = append(messages, agent.ChatMessage{Role: "system", Content: "你负责为当前作品建立可复用的人物、场景和物品图片资产。按当前剧本与美术设定选择真正需要保持一致的对象，输出稳定 assetId、类型、名称和可直接生图的提示词。不要把剧情节点的每张分镜图当成资产，也不要修改剧情图。"})
 	} else if strings.Contains(string(in.Context), `"nodeId"`) {
@@ -78,37 +78,26 @@ func (w *Worker) chatModelWithMemory(ctx context.Context, j d.Job, in d.SendInpu
 	}
 	data := map[string]any{"revisionId": j.InputRevisionID, "selected": selected, "role": role}
 	if role == "storyboarding" {
-		if source, ok := w.queue.(interface {
-			AssetSelections(context.Context, string, string, string) (map[string]string, error)
+		refs := map[string]map[string]string{}
+		if catalog, ok := w.queue.(interface {
+			AssetLinks(context.Context, string, string, string) ([]d.AssetImageLink, error)
 		}); ok {
-			chosen, err := source.AssetSelections(ctx, j.Owner, j.ProjectID, j.InputRevisionID)
+			links, err := catalog.AssetLinks(ctx, j.Owner, j.ProjectID, j.InputRevisionID)
 			if err != nil {
 				return nil, err
 			}
-			refs := map[string]map[string]string{}
-			for assetID := range chosen {
-				refs[assetID] = map[string]string{}
-			}
-			if catalog, ok := w.queue.(interface {
-				AssetLinks(context.Context, string, string, string) ([]d.AssetImageLink, error)
-			}); ok {
-				links, err := catalog.AssetLinks(ctx, j.Owner, j.ProjectID, j.InputRevisionID)
-				if err != nil {
-					return nil, err
+			for _, link := range links {
+				if len(refs) >= 40 || refs[link.AssetID] != nil {
+					continue
 				}
-				for _, link := range links {
-					if chosen[link.AssetID] != link.ImageJobID || len(refs) >= 40 {
-						continue
-					}
-					prompt := link.Prompt
-					if len([]rune(prompt)) > 300 {
-						prompt = string([]rune(prompt)[:300])
-					}
-					refs[link.AssetID] = map[string]string{"kind": link.Kind, "name": link.Name, "prompt": prompt}
+				prompt := link.Prompt
+				if len([]rune(prompt)) > 300 {
+					prompt = string([]rune(prompt)[:300])
 				}
+				refs[link.AssetID] = map[string]string{"kind": link.Kind, "name": link.Name, "prompt": prompt}
 			}
-			data["selectedArtAssets"] = refs
 		}
+		data["artAssets"] = refs
 	}
 	if needsWholeStory(role, in) {
 		bounded := boundedStory(nodes)

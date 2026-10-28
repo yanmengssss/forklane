@@ -15,6 +15,16 @@ type selectedAssetQueue struct {
 	selections map[string]string
 }
 
+type catalogAssetQueue struct {
+	selectedAssetQueue
+	links []d.AssetImageLink
+}
+
+// AssetLinks returns catalog metadata including assets without completed images.
+func (q catalogAssetQueue) AssetLinks(context.Context, string, string, string) ([]d.AssetImageLink, error) {
+	return q.links, nil
+}
+
 // AssetSelections returns the selected image for each stable asset ID.
 func (q selectedAssetQueue) AssetSelections(context.Context, string, string, string) (map[string]string, error) {
 	return q.selections, nil
@@ -87,5 +97,20 @@ func TestStoryboardReferencesRequireAssetIDs(t *testing.T) {
 		if !item.accepted && len(submitter.inputs) != 0 {
 			t.Fatalf("invalid reference submitted an image: %+v", submitter.inputs)
 		}
+	}
+}
+
+// TestStoryboardKeepsPendingAssetIDs verifies semantic associations survive before reference images finish.
+func TestStoryboardKeepsPendingAssetIDs(t *testing.T) {
+	parent := d.Job{ID: "chat-1", Epoch: 1, Owner: "owner", ProjectID: "project", InputRevisionID: "rev", Kind: d.Chat}
+	submitter := &testMediaSubmitter{}
+	store := &skillStore{tasks: map[string]domain.Task{}}
+	queue := catalogAssetQueue{selectedAssetQueue: selectedAssetQueue{selections: map[string]string{}}, links: []d.AssetImageLink{{AssetID: "hero", ImageJobID: "pending-image", Kind: "character", Name: "主角"}}}
+	worker := New(queue, func(context.Context, d.Job) agent.Store { return store }, nil)
+	worker.SetMediaSubmitter(submitter)
+	artifact := json.RawMessage(`{"nodeBoards":{"start":{"shots":[{"shotId":"s1","imagePrompt":"人物近景","referenceAssetIds":["hero"]}]}}}`)
+	_, err := worker.submitRoleMedia(context.Background(), parent, "storyboarding", artifact)
+	if err != nil || len(submitter.inputs) != 1 || len(submitter.inputs[0].ReferenceAssetIDs) != 1 || submitter.inputs[0].ReferenceAssetIDs[0] != "hero" || len(submitter.inputs[0].ReferenceImageJobIDs) != 0 {
+		t.Fatalf("pending asset was not kept as a stable ID: %+v %v", submitter.inputs, err)
 	}
 }

@@ -7,7 +7,7 @@ import { Label } from "../../../components/ui/label";
 import { Textarea } from "../../../components/ui/textarea";
 import { message } from "../../../components/message";
 import { errorMessage } from "../../../utils/request";
-import { listAssetLinks, listAssetSelections } from "../api/artAssets";
+import { listAssetLinks } from "../api/artAssets";
 import { generateShotVersion } from "../api/storyboardImages";
 import type { AssetImageLink } from "../types/api";
 import { availableShotAssets } from "../utils/artAssets";
@@ -20,7 +20,6 @@ export function ShotGallery({ title, shots, projectId }: { title: string; shots:
   const [editing, setEditing] = useState(false);
   const [prompt, setPrompt] = useState("");
   const [links, setLinks] = useState<AssetImageLink[]>([]);
-  const [selections, setSelections] = useState<Record<string, string>>({});
   const [referenceAssetIds, setReferenceAssetIds] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const active = selected === null ? null : shots[selected];
@@ -32,12 +31,13 @@ export function ShotGallery({ title, shots, projectId }: { title: string; shots:
   useEffect(() => {
     if (selected === null) return;
     let current = true;
-    void Promise.all([listAssetLinks(projectId), listAssetSelections(projectId)])
-      .then(([items, chosen]) => { if (current) { setLinks(items); setSelections(chosen); } })
+    setLinks([]);
+    void listAssetLinks(projectId)
+      .then((items) => { if (current) setLinks(items); })
       .catch((error) => { if (current) message.error(errorMessage(error)); });
     return () => { current = false; };
   }, [projectId, selected]);
-  const assets = availableShotAssets(links, selections);
+  const assets = availableShotAssets(links);
   const referencesChanged = active && [...referenceAssetIds].sort().join("\0") !== [...(active.referenceAssetIds || [])].sort().join("\0");
 
   // SubmitPrompt generates a replacement image for the selected storyboard frame.

@@ -17,6 +17,7 @@ type skillQueue struct {
 	job       d.Job
 	style     string
 	artifacts map[string]json.RawMessage
+	links     []d.AssetImageLink
 	result    json.RawMessage
 	reply     string
 	err       error
@@ -48,6 +49,11 @@ func (q *skillQueue) ChatHistory(context.Context, d.Job) ([]d.Message, error) { 
 // RoleDeliverables returns prior same-revision artifacts for context tests.
 func (q *skillQueue) RoleDeliverables(context.Context, d.Job) (map[string]json.RawMessage, error) {
 	return q.artifacts, nil
+}
+
+// AssetLinks returns catalog entries even when their image tasks have not completed.
+func (q *skillQueue) AssetLinks(context.Context, string, string, string) ([]d.AssetImageLink, error) {
+	return q.links, nil
 }
 
 type skillStore struct{ tasks map[string]domain.Task }
@@ -366,7 +372,7 @@ func TestChatContextSelectsRoleInputs(t *testing.T) {
 		"story-planning": json.RawMessage(`{"sourceRevisionId":"rev","storyBible":{"theme":"抉择"}}`),
 		"screenplay":     json.RawMessage(`{"sourceRevisionId":"rev","storyDraft":{"start":{"ending":true}}}`),
 		"art-direction":  json.RawMessage(`{"sourceRevisionId":"old","styleGuide":{"tone":"暖色"}}`),
-	}}
+	}, links: []d.AssetImageLink{{AssetID: "hero", ImageJobID: "pending-image", Kind: "character", Name: "主角", Prompt: "红衣主角"}}}
 	w := NewWithSkills(q, nil, &captureModel{}, skills.Catalog{}, nil)
 	j := d.Job{InputRevisionID: "rev"}
 	in := d.SendInput{Content: "输出这个片段的分镜", Context: json.RawMessage(`{"nodeId":"start","scene":{"title":"开场"}}`)}
@@ -381,6 +387,9 @@ func TestChatContextSelectsRoleInputs(t *testing.T) {
 	}
 	if _, ok := scoped["story"]; ok {
 		t.Fatal("selected-node storyboard received the whole graph")
+	}
+	if !strings.Contains(string(scoped["artAssets"]), `"hero"`) {
+		t.Fatalf("pending catalog asset missing from storyboard context: %s", scoped["artAssets"])
 	}
 	var upstream map[string]json.RawMessage
 	if err := json.Unmarshal(scoped["upstreamDeliverables"], &upstream); err != nil || len(upstream) != 1 || len(upstream["screenplay"]) == 0 {

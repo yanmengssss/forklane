@@ -122,6 +122,14 @@ func (s *Service) GenerateShotVersion(ctx context.Context, owner, pid, sourceIma
 	references := original.ReferenceImageJobIDs
 	assetIDs := original.ReferenceAssetIDs
 	if referenceAssetIDs != nil {
+		links, err := s.repo.AssetLinks(ctx, owner, pid, revision)
+		if err != nil {
+			return d.Job{}, err
+		}
+		catalogIDs := map[string]bool{}
+		for _, link := range links {
+			catalogIDs[link.AssetID] = true
+		}
 		chosen, err := s.repo.AssetSelections(ctx, owner, pid, revision)
 		if err != nil {
 			return d.Job{}, err
@@ -130,12 +138,14 @@ func (s *Service) GenerateShotVersion(ctx context.Context, owner, pid, sourceIma
 		assetIDs = []string{}
 		seen := map[string]bool{}
 		for _, assetID := range *referenceAssetIDs {
-			if strings.TrimSpace(assetID) == "" || seen[assetID] || chosen[assetID] == "" {
+			if strings.TrimSpace(assetID) == "" || seen[assetID] || !catalogIDs[assetID] {
 				return d.Job{}, d.Fail("invalid", "关联资产无效或重复")
 			}
 			seen[assetID] = true
 			assetIDs = append(assetIDs, assetID)
-			references = append(references, chosen[assetID])
+			if imageID := chosen[assetID]; imageID != "" {
+				references = append(references, imageID)
+			}
 		}
 	}
 	input := d.GenerationInput{Mode: d.Image, InputRevisionID: revision, SourceJobID: original.SourceJobID, BatchID: original.BatchID, AssetID: original.AssetID, NodeID: original.NodeID, ShotID: original.ShotID, Subtitle: original.Subtitle, DurationSeconds: original.DurationSeconds, Prompt: prompt, ReferenceAssetIDs: assetIDs, ReferenceImageJobIDs: references}

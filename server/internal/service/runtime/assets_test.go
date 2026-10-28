@@ -21,6 +21,15 @@ func (r *assetTestRepo) AssetSelections(context.Context, string, string, string)
 	return r.chosen, nil
 }
 
+// AssetLinks returns every catalog association in the fixture revision.
+func (r *assetTestRepo) AssetLinks(context.Context, string, string, string) ([]d.AssetImageLink, error) {
+	items := make([]d.AssetImageLink, 0, len(r.links))
+	for _, link := range r.links {
+		items = append(items, link)
+	}
+	return items, nil
+}
+
 // AssetLink returns a saved asset identity for the fixture image.
 func (r *assetTestRepo) AssetLink(_ context.Context, _, _, _, imageID string) (d.AssetImageLink, error) {
 	link, ok := r.links[imageID]
@@ -133,6 +142,19 @@ func TestGenerateShotVersionResolvesEverySelectedAsset(t *testing.T) {
 	invalid := []string{"unknown"}
 	if _, err := service.GenerateShotVersion(context.Background(), "owner", "project", image.ID, "key-2", "new frame", &invalid); err == nil {
 		t.Fatal("unknown asset was accepted")
+	}
+	delete(repo.chosen, "phone")
+	pending := []string{"phone"}
+	pendingJob, err := service.GenerateShotVersion(context.Background(), "owner", "project", image.ID, "key-3", "new frame", &pending)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input = d.GenerationInput{}
+	if err := json.Unmarshal(pendingJob.Input, &input); err != nil {
+		t.Fatal(err)
+	}
+	if len(input.ReferenceAssetIDs) != 1 || input.ReferenceAssetIDs[0] != "phone" || len(input.ReferenceImageJobIDs) != 0 {
+		t.Fatalf("pending asset association was lost: %+v", input)
 	}
 }
 

@@ -228,6 +228,8 @@ func (w *Worker) enqueueRoleMedia(ctx context.Context, parent d.Job, role string
 		}
 		seen := map[string]bool{}
 		selections := map[string]string{}
+		catalogIDs := map[string]bool{}
+		catalogKnown := false
 		if role == "storyboarding" {
 			if source, ok := w.queue.(interface {
 				AssetSelections(context.Context, string, string, string) (map[string]string, error)
@@ -238,6 +240,18 @@ func (w *Worker) enqueueRoleMedia(ctx context.Context, parent d.Job, role string
 					return nil, err
 				}
 			}
+			if catalog, ok := w.queue.(interface {
+				AssetLinks(context.Context, string, string, string) ([]d.AssetImageLink, error)
+			}); ok {
+				links, err := catalog.AssetLinks(ctx, parent.Owner, parent.ProjectID, parent.InputRevisionID)
+				if err != nil {
+					return nil, err
+				}
+				catalogKnown = true
+				for _, link := range links {
+					catalogIDs[link.AssetID] = true
+				}
+			}
 		}
 		for _, item := range images {
 			if strings.TrimSpace(item.AssetID) == "" || strings.TrimSpace(item.Prompt) == "" || seen[item.AssetID] {
@@ -246,11 +260,16 @@ func (w *Worker) enqueueRoleMedia(ctx context.Context, parent d.Job, role string
 			seen[item.AssetID] = true
 			var referenceJobIDs []string
 			for _, assetID := range item.ReferenceAssetIDs {
+				if catalogKnown && !catalogIDs[assetID] {
+					return outputs, fmt.Errorf("shot references unknown art asset %s", assetID)
+				}
 				jobID := selections[assetID]
-				if jobID == "" {
+				if !catalogKnown && jobID == "" {
 					return outputs, fmt.Errorf("shot references unavailable art asset %s", assetID)
 				}
-				referenceJobIDs = append(referenceJobIDs, jobID)
+				if jobID != "" {
+					referenceJobIDs = append(referenceJobIDs, jobID)
+				}
 			}
 			input := d.GenerationInput{Mode: d.Image, InputRevisionID: parent.InputRevisionID, SourceJobID: parent.ID, BatchID: batchID, AssetID: item.AssetID, AssetKind: item.Kind, AssetName: item.Name, NodeID: item.NodeID, ShotID: item.ShotID, Subtitle: item.Subtitle, DurationSeconds: item.DurationSeconds, Prompt: item.Prompt, ReferenceAssetIDs: item.ReferenceAssetIDs, ReferenceImageJobIDs: referenceJobIDs}
 			job, err := w.submitter.Generate(ctx, parent.Owner, parent.ProjectID, submissionKey(parent.ID, role, item.AssetID, batchID), input)

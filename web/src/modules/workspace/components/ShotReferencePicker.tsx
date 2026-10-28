@@ -23,6 +23,6 @@ export function ShotReferencePicker({ shotId, assets, selectedIds, onChange }: P
           <Label htmlFor={id} className="cursor-pointer break-words text-xs text-[#e8eaff]">{asset.name || asset.assetId}<span className="ml-1 text-[#aab8d4]">{ART_ASSET_LABEL[asset.kind]}</span></Label>
         </div>;
       })}
-    </div> : <p className="text-xs text-[#aab8d4]">暂无可用美术资产</p>}
+    </div> : <p className="text-xs text-[#aab8d4]">暂无美术资产</p>}
   </section>;
 }
