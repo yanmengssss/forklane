@@ -18,10 +18,23 @@ const subtitleStyle = "Style: Default,Noto Sans CJK SC,38,&H00FFFFFF,&H00FFFFFF,
 // writeSubtitles saves speech-aligned ASS captions and the bundled Chinese font for the renderer.
 func writeSubtitles(work string, cues []narrationCue) (bool, error) {
 	var events strings.Builder
+	visibleCount := 0
 	for _, cue := range cues {
-		fmt.Fprintf(&events, "Dialogue: 0,%s,%s,Default,,0,0,0,,%s\n", assTime(cue.Start), assTime(cue.End), safeSubtitle(cue.Text))
+		if cue.HideSubtitle {
+			continue
+		}
+		text := safeSubtitle(cue.Text)
+		if text == "" {
+			continue
+		}
+		if color := speakerASSColor(cue.Speaker); color != "" {
+			text = fmt.Sprintf("{\\c%s}%s", color, text)
+		}
+		text = cue.Style + text
+		fmt.Fprintf(&events, "Dialogue: 0,%s,%s,Default,,0,0,0,,%s\n", assTime(cue.Start), assTime(cue.End), text)
+		visibleCount++
 	}
-	if len(cues) == 0 {
+	if visibleCount == 0 {
 		return false, nil
 	}
 	if err := os.WriteFile(filepath.Join(work, "NotoSansCJKsc-Regular.otf"), subtitleFont, 0600); err != nil {

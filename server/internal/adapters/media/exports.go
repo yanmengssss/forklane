@@ -1,74 +1,51 @@
 package media
 
 import (
+	"context"
+	"crypto/sha256"
 	"errors"
 	"io"
-	"os"
-	"path/filepath"
 
 	workspace "server-greate/internal/domain/workspace"
+	storage "server-greate/internal/service/media"
 )
 
-type ExportFiles struct{ root string }
+type ExportFiles struct{ *objects }
 
-// NewExportFiles prepares persistent local storage for self-contained HTML exports.
-func NewExportFiles(root string) (*ExportFiles, error) {
-	if root == "" {
-		root = filepath.Join(".run", "exports")
-	}
-	abs, err := filepath.Abs(root)
+// NewExportFiles configures immutable exports using the same OSS service as media.
+func NewExportFiles(files storage.Files, bucket string) (*ExportFiles, error) {
+	store, err := newObjects(files, bucket)
 	if err != nil {
 		return nil, err
 	}
-	if err = os.MkdirAll(abs, 0700); err != nil {
-		return nil, err
-	}
-	return &ExportFiles{root: abs}, nil
+	return &ExportFiles{store}, nil
 }
 
-// path accepts only generated identifiers and keeps exports inside their project directory.
-func (f *ExportFiles) path(projectID, exportID string) (string, error) {
-	if !safeID.MatchString(projectID) || !safeID.MatchString(exportID) {
+// exportKey binds an immutable HTML file to an authorized owner and project.
+func exportKey(owner, projectID, exportID string) (string, error) {
+	if !safeOwner.MatchString(owner) || !safeID.MatchString(projectID) || !safeID.MatchString(exportID) {
 		return "", workspace.Fail("not_found", "导出文件不存在")
 	}
-	return filepath.Join(f.root, projectID, exportID+".html"), nil
+	return "forklane/" + owner + "/projects/" + projectID + "/exports/" + exportID + ".html", nil
 }
 
-// Save atomically stores a completed HTML file before exposing its URL.
-func (f *ExportFiles) Save(projectID, exportID string, data []byte) error {
-	path, err := f.path(projectID, exportID)
+// Save uploads the standalone player and checks all bytes before returning.
+func (f *ExportFiles) Save(ctx context.Context, owner, projectID, exportID string, data []byte) error {
+	key, err := exportKey(owner, projectID, exportID)
 	if err != nil {
 		return err
 	}
-	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), "export-*.part")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	defer tmp.Close()
-	if _, err = tmp.Write(data); err != nil {
-		return err
-	}
-	if err = tmp.Sync(); err != nil {
-		return err
-	}
-	if err = tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return f.put(ctx, owner, key, "text/html", data, sha256.Sum256(data))
 }
 
-// Open returns a stored export or a resource-not-found error.
-func (f *ExportFiles) Open(projectID, exportID string) (io.ReadSeekCloser, error) {
-	path, err := f.path(projectID, exportID)
+// Open obtains a fresh URL for each authorized download.
+func (f *ExportFiles) Open(ctx context.Context, owner, projectID, exportID string) (io.ReadSeekCloser, error) {
+	key, err := exportKey(owner, projectID, exportID)
 	if err != nil {
 		return nil, err
 	}
-	file, err := os.Open(path)
-	if errors.Is(err, os.ErrNotExist) {
+	file, err := f.open(ctx, key)
+	if errors.Is(err, storage.ErrObjectMissing) {
 		return nil, workspace.Fail("not_found", "导出文件不存在")
 	}
 	return file, err

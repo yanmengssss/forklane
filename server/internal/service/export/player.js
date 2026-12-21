@@ -7,6 +7,27 @@ const labels = { money: "余钱", skill: "本事", kin: "牵挂", energy: "精�
 let started = false;
 let unlocked = false;
 let resumeAfterDialog = false;
+let chromeTimer;
+let decisionTimer;
+
+// ShowControls keeps subtitles clear during playback and restores controls on input.
+function showControls() {
+  clearTimeout(chromeTimer);
+  $("cinema").classList.remove("watching");
+  if (!video.paused && !unlocked) {
+    chromeTimer = setTimeout(() => {
+      if (!video.paused && !unlocked) $("cinema").classList.add("watching");
+    }, 1700);
+  }
+}
+
+// ChooseByNumber mirrors the visible choices without bypassing story conditions.
+function chooseByNumber(event) {
+  showControls();
+  if (!unlocked || event.repeat || event.ctrlKey || event.altKey || event.metaKey || document.querySelector("dialog[open]")) return;
+  const choice = story[state.node].choices?.[Number(event.key) - 1];
+  if (choice) choose(choice, story[state.node]);
+}
 
 // Fresh returns the initial state for this exported story.
 function fresh() {
@@ -42,7 +63,11 @@ function render(auto = false) {
   $("decision").hidden = true;
   $("cover").hidden = started;
   $("controls").hidden = !started;
-  $("chapter").textContent = [scene.chapter, scene.title].filter(Boolean).join(" / ");
+  const heading = scene.ending ? "终场" : [scene.chapter, scene.title].filter(Boolean).join(" / ");
+  clearTimeout(decisionTimer);
+  const picked = state.history.at(-1);
+  $("chapter").textContent = auto && picked ? "已选 · " + picked.text : heading;
+  if (auto && picked) decisionTimer = setTimeout(() => { $("chapter").textContent = heading; }, 1550);
   $("status").textContent = "";
   video.pause();
   video.poster = media.images[scene.poster] || "";
@@ -51,7 +76,7 @@ function render(auto = false) {
   video.load();
   $("progress").style.width = "0";
   $("clock").textContent = "00:00 / 00:00";
-  $("skip").textContent = scene.ending ? "查看人生结局 →" : "直接做选择 →";
+  $("skip").textContent = scene.ending ? "查看结局 →" : "直接做选择 →";
   if (auto) play();
 }
 
@@ -60,11 +85,12 @@ function reveal() {
   if (!started) return;
   video.pause();
   unlocked = true;
+  showControls();
   $("status").textContent = "";
   const scene = story[state.node];
   $("decision").hidden = false;
   $("decision-label").textContent = scene.ending
-    ? "人生切片 / " + (config.endingNames[scene.ending] || scene.title)
+    ? "已抵达结局"
     : (scene.chapter || "剧情分支") + " / 轮到你决定";
   $("decision-title").textContent = scene.ending ? scene.title : "这一次，你怎么选？";
   $("choices").replaceChildren();
@@ -99,7 +125,7 @@ function choose(choice, scene) {
   for (const [key, value] of Object.entries(choice.effect || {})) {
     state.stats[key] = Math.max(0, Math.min(7, (state.stats[key] || 0) + value));
   }
-  state.history.push({ chapter: scene.chapter || "剧情", text: choice.memory || choice.text });
+  state.history.push({ choiceId: choice.id, chapter: scene.chapter || "剧情", text: choice.memory || choice.text });
   state.node = choice.next;
   save();
   render(true);
@@ -129,6 +155,9 @@ function close(id) {
 
 // Journal renders the route, stats, and ending collection.
 function journal() {
+  const notes = unlocked && story[state.node].ending ? config.afterword : null;
+  $("journal").querySelector("h2").textContent = notes?.title || "我的人生手记";
+  $("journal").querySelector(".eyebrow").textContent = notes?.intro || "每个选择，都留下了痕迹";
   $("stats").replaceChildren(...Object.entries(labels).map(([key, label]) => {
     const span = document.createElement("span");
     span.textContent = label + " " + (state.stats[key] || 0) + "/7";
@@ -137,11 +166,20 @@ function journal() {
   $("memories").replaceChildren(...state.history.map((entry) => {
     const item = document.createElement("li");
     item.textContent = entry.chapter + " · " + entry.text;
+    const note = notes?.choices?.[entry.choiceId];
+    if (typeof note === "string" && note) {
+      const line = document.createElement("div");
+      line.style.color = "#e0bd83";
+      line.textContent = note;
+      item.append(line);
+    }
     return item;
   }));
   if (!state.history.length) $("memories").textContent = "你的第一个选择，就在眼前。";
   $("collection").textContent = "已发现 " + state.endings.length + "/" + Object.keys(config.endingNames).length + "：" + state.endings.map((id) => config.endingNames[id] || id).join(" / ");
   modal("journal");
+  if (notes?.source) $("collection").textContent += "　" + notes.source;
+  $("journal").scrollTop = 0;
 }
 
 // Time formats a media timestamp as minutes and seconds.
@@ -161,16 +199,20 @@ $("cover-heading").textContent = config.heading;
 $("cover-eyebrow").textContent = config.eyebrow;
 $("intro-text").textContent = config.intro;
 $("ending-copy").textContent = config.endingCopy;
+if (config.afterword) $("review").textContent = "揭晓原型 · 回看选择";
 $("begin").disabled = false;
-$("begin").textContent = state.node === "start" ? "开始我的人生  ▶" : "继续我的人生  ▶";
+$("begin").textContent = state.node === "start" ? "开始故事  ▶" : "继续故事  ▶";
+$("cinema").addEventListener("pointermove", showControls);
+$("cinema").addEventListener("pointerdown", showControls);
+document.addEventListener("keydown", chooseByNumber);
 
 video.ontimeupdate = () => {
   $("clock").textContent = time(video.currentTime) + " / " + time(video.duration);
   $("progress").style.width = (video.duration ? video.currentTime / video.duration * 100 : 0) + "%";
 };
 video.onended = reveal;
-video.onplay = () => $("play").textContent = "Ⅱ 暂停";
-video.onpause = () => $("play").textContent = "▶ 播放";
+video.onplay = () => { $("play").textContent = "Ⅱ 暂停"; showControls(); };
+video.onpause = () => { $("play").textContent = "▶ 播放"; showControls(); };
 video.onwaiting = () => { if (started && !unlocked) $("status").textContent = "正在载入画面…"; };
 video.onplaying = () => $("status").textContent = "";
 video.oncanplay = () => $("status").textContent = "";
@@ -195,7 +237,8 @@ $("close-journal").onclick = () => close("journal");
 $("text").onclick = () => {
   const scene = story[state.node];
   $("text-title").textContent = scene.title;
-  $("lines").replaceChildren(...(scene.lines || []).map((line) => { const p = document.createElement("p"); p.textContent = line; return p; }));
+  const lines = config.transcripts?.[state.node] || scene.lines || [];
+  $("lines").replaceChildren(...lines.map((line) => { const p = document.createElement("p"); p.textContent = line; return p; }));
   modal("transcript");
 };
 $("close-text").onclick = () => close("transcript");
@@ -212,7 +255,7 @@ $("reset").onclick = () => {
   started = false;
   resumeAfterDialog = false;
   save();
-  $("begin").textContent = "开始我的人生  ▶";
+  $("begin").textContent = "开始故事  ▶";
   render();
 };
 render();

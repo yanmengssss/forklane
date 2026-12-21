@@ -1,29 +1,19 @@
 .deliverable-card {
   margin-top: 12px;
   padding: 12px;
-  border-radius: 8px;
-  background: #252f50;
-  color: #f4f2ff;
-  border: 1px solid #7888bd66;
+  border-radius: var(--radius);
+  background: var(--secondary);
+  color: var(--ink);
+  border: 1px solid var(--line);
 }
-.deliverable-card strong {
-  display: block;
-  margin-bottom: 8px;
-}
-.deliverable-card [data-slot="accordion-item"] {
-  border-top: 1px solid #7888bd66;
-  padding: 8px 0;
-}
-.deliverable-card [data-slot="accordion-trigger"] {
-  cursor: pointer;
-  font-weight: 600;
-  color: #f4f2ff;
-}
-.deliverable-card [data-slot="accordion-content"] { color: #d5def4; }
+.documents .deliverable-card { margin: 0; padding: 0 12px; }
+.documents .deliverable-card strong { display: none; }
+.deliverable-card [data-slot="accordion-trigger"] { font-weight: 500; padding-block: 12px; }
 .deliverable-card pre {
   max-height: 280px;
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: 11px;
+  font-size: 12px;
+  color: var(--muted-foreground);
 }

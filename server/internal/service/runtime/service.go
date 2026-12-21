@@ -38,12 +38,16 @@ type Service struct {
 	repo         Repository
 	authorize    Authorize
 	imageEnabled bool
+	chatEnabled  bool
 }
 
 // New assembles the service or worker with its explicit dependencies.
 func New(repo Repository, authorize Authorize) *Service {
-	return &Service{repo: repo, authorize: authorize, imageEnabled: true}
+	return &Service{repo: repo, authorize: authorize, imageEnabled: true, chatEnabled: true}
 }
+
+// SetLegacyChatEnabled controls new legacy chat submissions without hiding historical conversations.
+func (s *Service) SetLegacyChatEnabled(enabled bool) { s.chatEnabled = enabled }
 
 // SetImageEnabled rejects image requests early when the API has no configured image credential.
 func (s *Service) SetImageEnabled(enabled bool) { s.imageEnabled = enabled }
@@ -93,6 +97,9 @@ func (s *Service) RestoreCheckpoint(ctx context.Context, owner, pid, cid, messag
 
 // Send validates a message and atomically enqueues its durable reply job.
 func (s *Service) Send(ctx context.Context, owner, pid, cid, key string, in d.SendInput) (d.SendResult, error) {
+	if !s.chatEnabled {
+		return d.SendResult{}, d.Fail("invalid", "内置聊天已停用，请通过 MCP 创作")
+	}
 	rev, e := s.authorize(ctx, owner, pid)
 	if e != nil {
 		return d.SendResult{}, e
@@ -206,11 +213,24 @@ func (s *Service) Generate(ctx context.Context, owner, pid, key string, in d.Gen
 	} else if found {
 		return old, nil
 	}
+	if in.SourceDeliverableID != "" || in.SourceMediaID != "" {
+		if err := s.resolveExternalReferences(ctx, owner, pid, rev, &in); err != nil {
+			return d.Job{}, err
+		}
+	}
 	if err := s.validateGeneration(ctx, owner, pid, rev, in); err != nil {
 		return d.Job{}, err
 	}
 	if in.InputRevisionID != "" && in.InputRevisionID != rev {
 		return d.Job{}, d.Fail("conflict", "输入版本已过期")
+	}
+	if err := s.validateCreativeSource(ctx, owner, pid, rev, in); err != nil {
+		return d.Job{}, err
+	}
+	if in.Mode == d.Image || in.Mode == d.Video {
+		if err := s.validateNodeScope(ctx, pid, rev, in); err != nil {
+			return d.Job{}, err
+		}
 	}
 	if in.SourceJobID != "" {
 		parent, parentErr := s.repo.Job(ctx, owner, pid, in.SourceJobID)
@@ -249,7 +269,7 @@ func (s *Service) validateGeneration(ctx context.Context, owner, pid, rev string
 			return d.Fail("invalid", "镜头字幕或时长无效")
 		}
 		if in.AssetKind != "" {
-			if in.AssetKind != "character" && in.AssetKind != "location" && in.AssetKind != "prop" && in.AssetKind != "unclassified" || strings.TrimSpace(in.AssetID) == "" || strings.TrimSpace(in.AssetName) == "" || utf8.RuneCountInString(in.AssetName) > 120 || in.SourceJobID == "" {
+			if !d.ValidAssetKind(in.AssetKind) || strings.TrimSpace(in.AssetID) == "" || strings.TrimSpace(in.AssetName) == "" || utf8.RuneCountInString(in.AssetName) > 120 || in.SourceJobID == "" && in.SourceDeliverableID == "" && in.SourceMediaID == "" {
 				return d.Fail("invalid", "资产类型、名称或来源无效")
 			}
 		}
@@ -267,6 +287,16 @@ func (s *Service) validateGeneration(ctx context.Context, owner, pid, rev string
 			if json.Unmarshal(image.Input, &reference) != nil {
 				return d.Fail("invalid", "参考图资料无效")
 			}
+			if in.PreserveComposition && in.SourceMediaID != "" && id == in.SourceMediaID {
+				ancestors, ancestorErr := s.ancestorRevisions(ctx, owner, pid, rev)
+				if ancestorErr != nil {
+					return ancestorErr
+				}
+				if image.Kind != d.Image || image.Status != d.Succeeded || !ancestors[image.InputRevisionID] {
+					return d.Fail("invalid", "保留构图只能基于当前版本已完成的分镜图片")
+				}
+				continue
+			}
 			link, err := s.repo.AssetLink(ctx, owner, pid, rev, id)
 			if err != nil {
 				return err
@@ -276,11 +306,21 @@ func (s *Service) validateGeneration(ctx context.Context, owner, pid, rev string
 			}
 		}
 	case d.Video:
-		if in.Prompt != "" || len(in.ImageJobIDs) < 1 || len(in.ImageJobIDs) > 12 || in.SecondsPerImage < 1 || in.SecondsPerImage > 10 {
-			return d.Fail("invalid", "视频任务需要 1 到 12 张图片，每张展示 1 到 10 秒")
+		if in.Prompt != "" || len(in.ImageJobIDs) < 1 || len(in.ImageJobIDs) > d.MaxVideoFrames || in.SecondsPerImage < 1 || in.SecondsPerImage > 10 {
+			return d.Fail("invalid", "视频任务需要 1 到 64 张图片，每张展示 1 到 10 秒")
+		}
+		edited := in.Audio != nil && in.Audio.Edit != nil
+		if edited {
+			if err := d.ValidateEdit(in.Frames, in.Audio.Edit); err != nil {
+				return err
+			}
 		}
 		if len(in.Frames) != 0 && len(in.Frames) != len(in.ImageJobIDs) {
 			return d.Fail("invalid", "视频镜头必须与图片逐一对应")
+		}
+		ancestors, ancestorErr := s.ancestorRevisions(ctx, owner, pid, rev)
+		if ancestorErr != nil {
+			return ancestorErr
 		}
 		seen := map[string]bool{}
 		for index, id := range in.ImageJobIDs {
@@ -289,8 +329,11 @@ func (s *Service) validateGeneration(ctx context.Context, owner, pid, rev string
 				if frame.ImageJobID != id || frame.DurationSeconds < 1 || frame.DurationSeconds > 10 || utf8.RuneCountInString(frame.Subtitle) > 200 {
 					return d.Fail("invalid", "视频镜头字幕或时长无效")
 				}
+				if frame.PauseAfterMs < 0 || frame.PauseAfterMs > 3000 || frame.Volume < 0 || frame.Volume > 200 || utf8.RuneCountInString(frame.Speaker) > 32 || len(frame.Rate) > 12 || len(frame.Pitch) > 12 {
+					return d.Fail("invalid", "视频镜头配音参数无效")
+				}
 			}
-			if seen[id] {
+			if seen[id] && !edited {
 				return d.Fail("invalid", "视频图片不能重复")
 			}
 			seen[id] = true
@@ -298,7 +341,7 @@ func (s *Service) validateGeneration(ctx context.Context, owner, pid, rev string
 			if err != nil {
 				return err
 			}
-			if image.Kind != d.Image || image.Status != d.Succeeded || image.InputRevisionID != rev {
+			if image.Kind != d.Image || image.Status != d.Succeeded || !ancestors[image.InputRevisionID] {
 				return d.Fail("invalid", "视频只能使用当前版本已完成的图片任务")
 			}
 			if in.NodeID != "" {
@@ -310,6 +353,9 @@ func (s *Service) validateGeneration(ctx context.Context, owner, pid, rev string
 					return d.Fail("invalid", "视频镜头 ID 与图片不一致")
 				}
 			}
+		}
+		if in.Audio != nil && (in.Audio.BgmVolume < 0 || in.Audio.BgmVolume > 100 || in.Audio.AmbienceVolume < 0 || in.Audio.AmbienceVolume > 100) {
+			return d.Fail("invalid", "音频音量必须在 0 到 100 之间")
 		}
 	default:
 		return d.Fail("invalid", "不支持的生成模式")
@@ -482,6 +528,9 @@ func (s *Service) transition(ctx context.Context, owner, pid, id, target string)
 	j, e := s.repo.Job(ctx, owner, pid, id)
 	if e != nil {
 		return j, e
+	}
+	if target == d.Queued && j.Kind == d.Chat && !s.chatEnabled {
+		return d.Job{}, d.Fail("invalid", "内置聊天已停用，请通过 MCP 创作")
 	}
 	if e = d.CheckTransition(j.Status, target); e != nil {
 		return j, e

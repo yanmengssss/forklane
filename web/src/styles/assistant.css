@@ -1,17 +1,7 @@
-.workspace-body {
-  flex: 1;
-  display: flex;
-  min-height: 0;
-  position: relative;
-}
-.workspace-body > .canvas-main {
-  width: auto;
-  min-width: 0;
-}
 .assistant-dock {
   width: 350px;
   flex-shrink: 0;
-  background: #f8fafc;
+  background: var(--surface);
   border-left: 1px solid var(--line);
   display: flex;
   flex-direction: column;
@@ -33,7 +23,7 @@
 .assistant-icon,
 .assistant-welcome-icon {
   background: var(--soft);
-  color: var(--accent);
+  color: var(--brand);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -46,7 +36,7 @@
   font-weight: 600;
 }
 .assistant-heading small {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: 10px;
   display: block;
   margin-top: 5px;
@@ -85,7 +75,7 @@
 }
 .assistant-welcome p {
   font-size: 12px;
-  color: var(--muted);
+  color: var(--muted-foreground);
   line-height: 1.9;
   margin-top: 12px;
 }
@@ -100,7 +90,7 @@
   text-align: left;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  background: white;
+  background: var(--surface);
 }
 .chat-message {
   font-size: 12px;
@@ -125,15 +115,15 @@
   margin-top: 12px;
   padding: 12px;
   border-radius: 8px;
-  background: #fff;
+  background: var(--surface);
   box-shadow: 0 2px 14px #21304912;
 }
 .story-result-card {
   margin-top: 12px;
   padding: 11px 12px;
   border-radius: 8px;
-  background: #eef5fa;
-  color: #31536d;
+  background: var(--secondary);
+  color: var(--ink);
   font-size: 11px;
 }
 .proposal-heading {
@@ -142,7 +132,7 @@
 }
 .proposal-heading span {
   display: block;
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: 10px;
   font-weight: 400;
 }
@@ -152,7 +142,7 @@
   margin-top: 12px;
 }
 .proposal-fields strong {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: 10px;
 }
 .proposal-fields p,
@@ -172,7 +162,7 @@
   margin-top: 14px;
 }
 .proposal-footer small {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: 10px;
 }
 .proposal-footer button {
@@ -183,7 +173,7 @@
   align-items: center;
   gap: 5px;
   font-size: 10px;
-  color: var(--muted);
+  color: var(--muted-foreground);
   margin-bottom: 8px;
 }
 .chat-message--user {
@@ -196,14 +186,14 @@
   display: block;
   margin-bottom: 5px;
   font-size: 10px;
-  color: var(--accent);
+  color: var(--brand);
 }
 .assistant-composer {
   width: 100%;
   margin: 0 0 16px;
   border: 0;
   border-radius: 0;
-  background: white;
+  background: var(--surface);
   padding: 14px 16px 16px;
 }
 .composer-context {
@@ -213,9 +203,9 @@
   max-width: 100%;
   margin-bottom: 12px;
   font-size: 10px;
-  color: var(--accent);
+  color: var(--brand);
   padding: 5px 7px;
-  background: #eef5fa;
+  background: var(--secondary);
   border-radius: 4px;
 }
 .composer-footer {
@@ -225,7 +215,7 @@
   margin-top: 12px;
 }
 .composer-footer small {
-  color: var(--muted);
+  color: var(--muted-foreground);
   font-size: 9px;
 }
 .composer-footer button {
@@ -238,14 +228,14 @@
   text-align: center;
   font-size: 9px;
   padding: 12px 5px 16px;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 .assistant-dock.is-collapsed {
   width: 52px;
   align-items: center;
   gap: 5px;
   padding-top: 18px;
-  color: var(--muted);
+  color: var(--muted-foreground);
 }
 .assistant-dock.is-collapsed button {
   padding: 8px;
@@ -265,12 +255,6 @@
   .assistant-dock {
     width: 310px;
   }
-  .canvas-toolbar {
-    bottom: 40px;
-  }
-  .canvas-hint {
-    font-size: 9px;
-  }
 }
 @media (max-width: 760px) {
   .assistant-dock:not(.is-collapsed) {
@@ -286,3 +270,6 @@
     padding-top: 12px;
   }
 }
+
+.chat-restore-button.ui-button { padding: 3px 7px; font-size: 12px; }
+.assistant-suggestions .ui-button { white-space: normal; height: auto; font-size: 13px; }

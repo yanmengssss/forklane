@@ -6,8 +6,29 @@ import (
 	"testing"
 )
 
+// TestBailianConfig checks key precedence and prevents workspace values from changing the API domain.
+func TestBailianConfig(t *testing.T) {
+	t.Setenv("FORKLANE_LEGACY_CHAT", "0")
+	t.Setenv("DASHSCOPE_WORKSPACE_ID", "")
+	t.Setenv("DASHSCOPE_API_KEY", "environment")
+	path := filepath.Join(t.TempDir(), "config.json")
+	t.Setenv("FORKLANE_CONFIG", path)
+	if err := os.WriteFile(path, []byte(`{"cosyVoice":{"key":"private","workspaceId":"ws-test","voices":{"cosyvoice-v3.5-plus-abc":"demo"}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load()
+	if err != nil || cfg.CosyVoice.Key != "environment" || cfg.CosyVoice.WorkspaceID != "ws-test" {
+		t.Fatalf("load: %v", err)
+	}
+	t.Setenv("DASHSCOPE_WORKSPACE_ID", "https://host.invalid")
+	if _, err := Load(); err == nil {
+		t.Fatal("unexpected URL accepted")
+	}
+}
+
 // TestLoadConfig validates complete custom endpoints and rejects unknown or malformed configuration.
 func TestLoadConfig(t *testing.T) {
+	t.Setenv("FORKLANE_LEGACY_CHAT", "1")
 	path := filepath.Join(t.TempDir(), "config.json")
 	t.Setenv("FORKLANE_CONFIG", path)
 	cases := []struct {
@@ -43,6 +64,25 @@ func TestLoadConfig(t *testing.T) {
 		if (err == nil) != tc.valid {
 			t.Fatalf("unexpected validity for %s: %v", tc.body, err)
 		}
+	}
+}
+
+// TestMediaOnlyConfig requires no chat provider while continuing to validate image settings.
+func TestMediaOnlyConfig(t *testing.T) {
+	t.Setenv("FORKLANE_LEGACY_CHAT", "0")
+	path := filepath.Join(t.TempDir(), "config.json")
+	t.Setenv("FORKLANE_CONFIG", path)
+	if err := os.WriteFile(path, []byte(`{}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(); err != nil {
+		t.Fatalf("media-only startup rejected empty chat: %v", err)
+	}
+	if err := os.WriteFile(path, []byte(`{"image":{"provider":"unsupported"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(); err == nil {
+		t.Fatal("invalid image provider accepted")
 	}
 }
 
@@ -84,5 +124,28 @@ func TestImageURL(t *testing.T) {
 	image = Image{Provider: "omniakey", BaseURL: "https://api.omniakey.com/v1", Model: "gpt-image-2.5-flare"}
 	if got := image.URL(); got != "https://api.omniakey.com/v1/media/tasks" {
 		t.Fatalf("OmniaKey media task URL was not extended: %q", got)
+	}
+}
+
+// TestImageEditURL derives the OpenAI-compatible edits endpoint from the base URL.
+func TestImageEditURL(t *testing.T) {
+	cases := []struct {
+		base string
+		want string
+	}{
+		{"https://vertai.vip/v1", "https://vertai.vip/v1/images/edits"},
+		{"https://vertai.vip/v1/", "https://vertai.vip/v1/images/edits"},
+		{"https://vertai.vip/v1/images/generations", "https://vertai.vip/v1/images/edits"},
+		{"https://vertai.vip/v1/images/edits", "https://vertai.vip/v1/images/edits"},
+	}
+	for _, tc := range cases {
+		image := Image{Provider: "openai", BaseURL: tc.base, Model: "gpt-image-1", Key: "test"}
+		if got := image.EditURL(); got != tc.want {
+			t.Errorf("EditURL(%q) = %q, want %q", tc.base, got, tc.want)
+		}
+	}
+	image := Image{Provider: "openai", Endpoint: "https://vertai.vip/v1/images/generations", Model: "m", Key: "k"}
+	if got := image.EditURL(); got != "https://vertai.vip/v1/images/edits" {
+		t.Errorf("explicit endpoint was not converted: %q", got)
 	}
 }

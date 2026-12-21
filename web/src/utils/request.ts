@@ -4,6 +4,8 @@ import axios, {
   type AxiosResponse,
 } from "axios";
 
+export const sessionExpiredEvent = "forklane:session-expired";
+
 interface Envelope<T extends object> {
   code: number;
   data: T;
@@ -13,6 +15,18 @@ interface Envelope<T extends object> {
 const client = axios.create({
   baseURL: import.meta.env?.VITE_API_BASE_URL || "/api/v1",
   timeout: 15000,
+});
+
+// NotifyExpiredSession returns protected views to sign-in on a rejected browser cookie.
+client.interceptors.response.use(undefined, (error: AxiosError) => {
+  if (
+    typeof window !== "undefined" &&
+    error.response?.status === 401 &&
+    !error.config?.url?.startsWith("/auth/")
+  ) {
+    window.dispatchEvent(new Event(sessionExpiredEvent));
+  }
+  return Promise.reject(error);
 });
 
 // ApiError preserves server error metadata for conflict recovery.
@@ -81,6 +95,24 @@ async function send<T extends object>(config: AxiosRequestConfig): Promise<T> {
 }
 
 export const request = {
+  // AudioBytes loads authenticated binary tracks for sample-accurate playback.
+  async audioBytes(url:string){
+    const res=await client.get<ArrayBuffer>(url,{baseURL:"",responseType:"arraybuffer",timeout:60000});
+    if(!String(res.headers["content-type"]).startsWith("audio/"))throw new ApiError("音轨内容无效",500);
+    return res.data;
+  },
+  // PostAudio retrieves binary preview data and preserves the verified audio headers.
+  async postAudio(url: string, data: unknown, signal?: AbortSignal){
+    try {
+      const response=await client.post<Blob>(url,data,{responseType:"blob",timeout:90000, signal});
+      if(!response.data.type.startsWith("audio/")) throw new ApiError("未收到有效配音",500);
+      return response;
+    } catch(error) {
+      const response=(error as AxiosError<Blob>).response;
+      const body=await response?.data?.text().then(text=>JSON.parse(text)).catch(()=>null);
+      throw new ApiError(body?.msg||"请求配音失败，请检查语音服务",response?.status||0);
+    }
+  },
   // Get retrieves a resource with optional query parameters.
   get<T extends object>(url: string, config?: AxiosRequestConfig) {
     return send<T>({ ...config, url, method: "get" });

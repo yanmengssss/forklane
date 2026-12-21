@@ -1,14 +1,14 @@
 package artifact
 
 import (
-	"errors"
+	"context"
 	"io"
 
 	d "server-greate/internal/domain/runtime"
 )
 
 type Files interface {
-	Open(d.Job) (io.ReadSeekCloser, string, error)
+	Open(context.Context, d.Job) (io.ReadSeekCloser, string, error)
 }
 type Service struct{ files Files }
 
@@ -16,13 +16,9 @@ type Service struct{ files Files }
 func New(files Files) *Service { return &Service{files: files} }
 
 // Open returns only a completed image or video artifact from an authorized job.
-func (s *Service) Open(job d.Job) (io.ReadSeekCloser, string, error) {
+func (s *Service) Open(ctx context.Context, job d.Job) (io.ReadSeekCloser, string, error) {
 	if job.Status != d.Succeeded || (job.Kind != d.Image && job.Kind != d.Video) {
 		return nil, "", d.ErrNotFound
 	}
-	file, mediaType, err := s.files.Open(job)
-	if err != nil {
-		return nil, "", errors.New("generated artifact unavailable")
-	}
-	return file, mediaType, nil
+	return s.files.Open(ctx, job)
 }

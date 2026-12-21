@@ -88,12 +88,17 @@ func (s *Service) GenerateAssetVersion(ctx context.Context, owner, pid, assetID,
 	if err != nil {
 		return d.Job{}, err
 	}
-	input := d.GenerationInput{Mode: d.Image, InputRevisionID: revision, SourceJobID: original.SourceJobID, AssetID: assetID, AssetKind: link.Kind, AssetName: link.Name, Prompt: prompt, ReferenceImageJobIDs: []string{sourceImageID}}
+	input := d.GenerationInput{Mode: d.Image, InputRevisionID: revision, SourceJobID: original.SourceJobID, SourceDeliverableID: original.SourceDeliverableID, AssetID: assetID, AssetKind: link.Kind, AssetName: link.Name, Prompt: prompt, ReferenceImageJobIDs: []string{sourceImageID}}
+	if importedMedia(source) || source.InputRevisionID != revision || original.SourceJobID == "" && original.SourceDeliverableID == "" {
+		input.SourceJobID = ""
+		input.SourceDeliverableID = ""
+		input.SourceMediaID = sourceImageID
+	}
 	return s.Generate(ctx, owner, pid, key, input)
 }
 
 // GenerateShotVersion queues a revised storyboard frame while preserving its node and timing identity.
-func (s *Service) GenerateShotVersion(ctx context.Context, owner, pid, sourceImageID, key, prompt string, referenceAssetIDs *[]string) (d.Job, error) {
+func (s *Service) GenerateShotVersion(ctx context.Context, owner, pid, sourceImageID, key, prompt string, referenceAssetIDs *[]string, preserveComposition ...bool) (d.Job, error) {
 	if strings.TrimSpace(sourceImageID) == "" || strings.TrimSpace(key) == "" || len(key) > 128 {
 		return d.Job{}, d.Fail("invalid", "镜头图片和幂等键不能为空")
 	}
@@ -106,18 +111,24 @@ func (s *Service) GenerateShotVersion(ctx context.Context, owner, pid, sourceIma
 		return d.Job{}, err
 	}
 	var original d.GenerationInput
-	if json.Unmarshal(source.Input, &original) != nil || source.Kind != d.Image || source.Status != d.Succeeded || source.InputRevisionID != revision || original.NodeID == "" || original.ShotID == "" || original.SourceJobID == "" {
-		return d.Job{}, d.Fail("invalid", "只能重新生成当前版本已完成的分镜图片")
-	}
-	parent, err := s.repo.Job(ctx, owner, pid, original.SourceJobID)
+	ancestors, err := s.ancestorRevisions(ctx, owner, pid, revision)
 	if err != nil {
 		return d.Job{}, err
 	}
-	var result struct {
-		RoleSkill string `json:"roleSkill"`
+	if json.Unmarshal(source.Input, &original) != nil || source.Kind != d.Image || source.Status != d.Succeeded || !ancestors[source.InputRevisionID] || original.NodeID == "" || original.ShotID == "" {
+		return d.Job{}, d.Fail("invalid", "只能重新生成当前版本已完成的分镜图片")
 	}
-	if json.Unmarshal(parent.Result, &result) != nil || parent.Kind != d.Chat || parent.Status != d.Succeeded || parent.InputRevisionID != revision || result.RoleSkill != "storyboarding" {
-		return d.Job{}, d.Fail("invalid", "图片不是分镜镜头")
+	if !importedMedia(source) && original.SourceJobID != "" && source.InputRevisionID == revision {
+		parent, err := s.repo.Job(ctx, owner, pid, original.SourceJobID)
+		if err != nil {
+			return d.Job{}, err
+		}
+		var result struct {
+			RoleSkill string `json:"roleSkill"`
+		}
+		if json.Unmarshal(parent.Result, &result) != nil || parent.Kind != d.Chat || parent.Status != d.Succeeded || parent.InputRevisionID != revision || result.RoleSkill != "storyboarding" {
+			return d.Job{}, d.Fail("invalid", "图片不是分镜镜头")
+		}
 	}
 	references := original.ReferenceImageJobIDs
 	assetIDs := original.ReferenceAssetIDs
@@ -148,8 +159,32 @@ func (s *Service) GenerateShotVersion(ctx context.Context, owner, pid, sourceIma
 			}
 		}
 	}
-	input := d.GenerationInput{Mode: d.Image, InputRevisionID: revision, SourceJobID: original.SourceJobID, BatchID: original.BatchID, AssetID: original.AssetID, NodeID: original.NodeID, ShotID: original.ShotID, Subtitle: original.Subtitle, DurationSeconds: original.DurationSeconds, Prompt: prompt, ReferenceAssetIDs: assetIDs, ReferenceImageJobIDs: references}
+	preserve := len(preserveComposition) > 0 && preserveComposition[0]
+	if preserve {
+		ordered := make([]string, 0, len(references)+1)
+		ordered = append(ordered, sourceImageID)
+		for _, id := range references {
+			if id != sourceImageID {
+				ordered = append(ordered, id)
+			}
+		}
+		references = ordered
+	}
+	input := d.GenerationInput{Mode: d.Image, InputRevisionID: revision, SourceJobID: original.SourceJobID, BatchID: original.BatchID, AssetID: original.AssetID, NodeID: original.NodeID, ShotID: original.ShotID, Subtitle: original.Subtitle, DurationSeconds: original.DurationSeconds, Prompt: prompt, PreserveComposition: preserve, ReferenceAssetIDs: assetIDs, ReferenceImageJobIDs: references}
+	if preserve || importedMedia(source) || original.SourceJobID == "" || source.InputRevisionID != revision {
+		input.SourceJobID = ""
+		input.SourceDeliverableID = ""
+		input.SourceMediaID = sourceImageID
+	}
 	return s.Generate(ctx, owner, pid, key, input)
+}
+
+// importedMedia identifies verified imported files whose historical execution sources must not govern subsequent edits.
+func importedMedia(job d.Job) bool {
+	var provenance struct {
+		Origin string `json:"origin"`
+	}
+	return json.Unmarshal(job.Result, &provenance) == nil && provenance.Origin == "imported"
 }
 
 // SelectAssetImage chooses a completed art image without deleting other versions.
@@ -173,7 +208,11 @@ func (s *Service) artAssetImage(ctx context.Context, owner, pid, revision, asset
 	if err != nil {
 		return d.Job{}, err
 	}
-	if image.Kind != d.Image || image.Status != d.Succeeded || image.InputRevisionID != revision {
+	ancestors, err := s.ancestorRevisions(ctx, owner, pid, revision)
+	if err != nil {
+		return d.Job{}, err
+	}
+	if image.Kind != d.Image || image.Status != d.Succeeded || !ancestors[image.InputRevisionID] {
 		return d.Job{}, d.Fail("invalid", "只能选择当前版本已完成的美术参考图")
 	}
 	link, err := s.repo.AssetLink(ctx, owner, pid, revision, imageID)

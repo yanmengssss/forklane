@@ -16,11 +16,12 @@ import (
 // main checks inward dependency boundaries and the Agent middleware order.
 func main() {
 	forbidden := map[string][]string{
-		"internal/domain":   {"internal/app", "internal/agent", "internal/adapters", "internal/store", "internal/tools", "internal/service", "internal/pipeline"},
-		"internal/agent":    {"internal/app", "internal/adapters", "internal/store"},
-		"internal/app":      {"internal/adapters", "internal/store"},
-		"internal/service":  {"internal/app", "internal/adapters", "internal/store", "github.com/gin-gonic/gin"},
-		"internal/pipeline": {"internal/app", "internal/adapters", "internal/store", "github.com/gin-gonic/gin"},
+		"internal/domain":       {"internal/app", "internal/agent", "internal/adapters", "internal/store", "internal/tools", "internal/service", "internal/pipeline"},
+		"internal/agent":        {"internal/app", "internal/adapters", "internal/store"},
+		"internal/app":          {"internal/adapters", "internal/store"},
+		"internal/mcptransport": {"internal/app", "internal/adapters", "internal/store", "internal/pipeline", "github.com/gin-gonic/gin"},
+		"internal/service":      {"internal/app", "internal/adapters", "internal/store", "github.com/gin-gonic/gin"},
+		"internal/pipeline":     {"internal/app", "internal/adapters", "internal/store", "github.com/gin-gonic/gin"},
 	}
 	violations := 0
 	for dir, denied := range forbidden {

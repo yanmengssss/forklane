@@ -65,26 +65,31 @@ func (g *ImageGenerator) Generate(ctx context.Context, prompt, requestID string)
 		return nil, fmt.Errorf("image provider unavailable: %w", err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+	return decodeOpenAIImage(resp.Body, resp.StatusCode)
+}
+
+// decodeOpenAIImage maps an OpenAI-compatible image response to validated PNG bytes.
+func decodeOpenAIImage(body io.Reader, status int) ([]byte, error) {
+	if status < 200 || status >= 300 {
 		var failure struct {
 			Error struct {
 				Message string `json:"message"`
 				Code    string `json:"code"`
 			} `json:"error"`
 		}
-		_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&failure)
+		_ = json.NewDecoder(io.LimitReader(body, 4096)).Decode(&failure)
 		message := strings.TrimSpace(failure.Error.Message)
 		if len(message) > 300 {
 			message = message[:300]
 		}
-		return nil, imageProviderFailure{status: resp.StatusCode, code: failure.Error.Code, message: message}
+		return nil, imageProviderFailure{status: status, code: failure.Error.Code, message: message}
 	}
 	var output struct {
 		Data []struct {
 			B64JSON string `json:"b64_json"`
 		} `json:"data"`
 	}
-	if err = json.NewDecoder(io.LimitReader(resp.Body, 32<<20)).Decode(&output); err != nil || len(output.Data) != 1 || output.Data[0].B64JSON == "" {
+	if err := json.NewDecoder(io.LimitReader(body, 32<<20)).Decode(&output); err != nil || len(output.Data) != 1 || output.Data[0].B64JSON == "" {
 		return nil, errors.New("image provider returned no image")
 	}
 	decoded, err := base64.StdEncoding.DecodeString(output.Data[0].B64JSON)
@@ -98,13 +103,16 @@ func (g *ImageGenerator) Generate(ctx context.Context, prompt, requestID string)
 	return decoded, nil
 }
 
-// GenerateWithReferences edits selected art images into a new image on the supported provider.
+// GenerateWithReferences edits selected art images into a new image on the configured provider.
 func (g *ImageGenerator) GenerateWithReferences(ctx context.Context, prompt, requestID string, references [][]byte) ([]byte, error) {
 	if strings.TrimSpace(g.config.Key) == "" || g.config.Validate() != nil {
 		return nil, errors.New("image provider is not configured")
 	}
-	if g.config.Provider != "omniakey" {
-		return nil, errors.New("configured image provider does not support reference editing")
+	if len(references) == 0 {
+		return g.Generate(ctx, prompt, requestID)
 	}
-	return g.generateOmniaKeyWithReferences(ctx, prompt, requestID, references)
+	if g.config.Provider == "omniakey" {
+		return g.generateOmniaKeyWithReferences(ctx, prompt, requestID, references)
+	}
+	return g.generateOpenAIEdit(ctx, prompt, references)
 }

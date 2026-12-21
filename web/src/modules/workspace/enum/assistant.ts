@@ -30,7 +30,7 @@ export const CHAT_ROLE_DELIVERABLE_LABELS: Record<string, Record<string, string>
     branchPlan: "分支规划",
     endingGoals: "结局目标",
   },
-  screenplay: { storyDraft: "剧本草稿", continuityNotes: "连续性说明" },
+  screenplay: { title: "剧本名称", transcripts: "台词与旁白", storyDraft: "剧本草稿", continuityNotes: "连续性说明" },
   "art-direction": {
     styleGuide: "画风",
     characterSheets: "角色设定",

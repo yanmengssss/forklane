@@ -12,10 +12,9 @@ import "./styles/assistant.css";
 import "./styles/run-progress.css";
 import "./styles/deliverable.css";
 import "./styles/auth.css";
-import "./styles/starfield.css";
-import "./styles/starfield-content.css";
-import "./styles/project-overview.css";
+import "./styles/gallery.css";
 import "./styles/restore-dialog.css";
+import "./styles/creative.css";
 import { Toaster } from "./components/message";
 import { AuthGate } from "./modules/auth/components/AuthGate";
 

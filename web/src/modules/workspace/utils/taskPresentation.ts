@@ -19,7 +19,8 @@ export function taskTitle(job: ChatJob) {
   return job.input?.content || "创作任务";
 }
 
-// MediaFileUrl points at the authorized result of a completed media task.
-export function mediaFileUrl(projectId: string, jobId: string) {
+// MediaFileUrl uses the authorized OSS proxy for both current and legacy media.
+export function mediaFileUrl(projectId: string, job: string | Pick<ChatJob, "id" | "result">) {
+  const jobId = typeof job === "string" ? job : job.id;
   return `/api/v1/projects/${encodeURIComponent(projectId)}/generation-runs/${encodeURIComponent(jobId)}/file`;
 }

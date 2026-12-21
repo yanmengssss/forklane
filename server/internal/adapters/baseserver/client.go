@@ -18,6 +18,7 @@ type UploadToken = media.UploadCredential
 type FilePath = media.FilePath
 
 type Client struct {
+	sign  func(context.Context, string) (string, error)
 	base  string
 	appID string
 	http  *http.Client
@@ -46,6 +47,12 @@ func (c *Client) RegisterPath(ctx context.Context, key, owner string) (FilePath,
 func (c *Client) GetPath(ctx context.Context, key string) (FilePath, error) {
 	var result FilePath
 	err := c.call(ctx, http.MethodGet, "/api/v1/files/"+key+"/path", nil, &result)
+	if err == nil && (result.Key != key || result.Path == "") {
+		return FilePath{}, ErrUnavailable
+	}
+	if err == nil && c.sign != nil {
+		result.Path, err = c.sign(ctx, key)
+	}
 	return result, err
 }
 
@@ -75,6 +82,9 @@ func (c *Client) call(ctx context.Context, method, path string, input, output an
 		return ErrUnavailable
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound && strings.HasSuffix(path, "/path") {
+		return media.ErrObjectMissing
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return ErrUnavailable
 	}
@@ -90,7 +100,10 @@ func (c *Client) call(ctx context.Context, method, path string, input, output an
 		return ErrUnavailable
 	}
 	if envelope.Code != nil {
-		if *envelope.Code != 0 {
+		if *envelope.Code == 404 && strings.HasSuffix(path, "/path") {
+			return media.ErrObjectMissing
+		}
+		if *envelope.Code != 0 && *envelope.Code != 200 {
 			return ErrUnavailable
 		}
 		raw = envelope.Data

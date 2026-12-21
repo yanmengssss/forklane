@@ -179,6 +179,11 @@ func (r *Projects) Change(ctx context.Context, m s.Mutation) (d.Project, error) 
 		if err = recordRevision(ctx, tx, p, m.BaseRevisionID); err != nil {
 			return p, err
 		}
+		if m.RestoreRevisionID != "" {
+			if _, err = tx.Exec(ctx, `UPDATE project_revisions SET media_parent_id=$2 WHERE id=$1`, p.RevisionID, m.RestoreRevisionID); err != nil {
+				return p, err
+			}
+		}
 		_, err = tx.Exec(ctx, `UPDATE projects SET head_revision_id=$2,title=$3,theme=$4,style=$5,mode=$6 WHERE id=$1`, p.ID, p.RevisionID, p.Title, p.Theme, p.Style, p.Mode)
 		if err != nil {
 			return p, err

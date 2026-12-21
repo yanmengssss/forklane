@@ -21,3 +21,10 @@ export const STORY_STYLE = Object.freeze({
 export const STORY_STYLE_LABEL = Object.freeze({
   [STORY_STYLE.LIFE_SIMULATION]: "人生副本",
 });
+
+export const STORY_VIEW = { GALLERY: "gallery", GRAPH: "graph" } as const;
+export type StoryView = (typeof STORY_VIEW)[keyof typeof STORY_VIEW];
+export const STORY_VIEW_LABEL = {
+  [STORY_VIEW.GALLERY]: "片段库",
+  [STORY_VIEW.GRAPH]: "剧情图",
+} as const;

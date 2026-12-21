@@ -2,70 +2,129 @@ package auth
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"strings"
+
+	"github.com/google/uuid"
+	"golang.org/x/crypto/bcrypt"
+	d "server-greate/internal/domain/account"
 )
 
-var ErrInvalid = errors.New("email and password are required")
-var ErrUnauthorized = errors.New("invalid user session")
-var ErrUnavailable = errors.New("user service unavailable")
+const sessionSeconds = 30 * 24 * 60 * 60
 
-type User struct {
-	UserID string `json:"userId"`
-	Name   string `json:"name"`
-	Email  string `json:"email"`
-}
 type Session struct {
-	Token     string `json:"token"`
-	ExpiresIn int    `json:"expiresIn"`
+	Token     string `json:"-"`
+	ExpiresIn int
 }
-type Users interface {
-	Login(context.Context, string, string) (Session, error)
-	ExchangeCode(context.Context, string) (Session, error)
-	User(context.Context, string) (User, error)
-	Logout(context.Context, string) error
+
+type Repository interface {
+	CreateAccount(context.Context, d.Account) error
+	ResetPassword(context.Context, string, string) error
+	FindAccount(context.Context, string) (d.Account, error)
+	CreateSession(context.Context, string, int64, []byte, int) error
+	SessionUser(context.Context, []byte) (d.User, error)
+	DeleteSession(context.Context, []byte) error
 }
-type Service struct{ users Users }
 
-// New binds authentication use cases to the central user service.
-func New(users Users) *Service { return &Service{users: users} }
+type Service struct{ repo Repository }
 
-// Login validates credentials and confirms the returned token's owner.
-func (s *Service) Login(ctx context.Context, email, password string) (Session, User, error) {
-	if strings.TrimSpace(email) == "" || password == "" {
-		return Session{}, User{}, ErrInvalid
-	}
-	session, err := s.users.Login(ctx, strings.TrimSpace(email), password)
+// New connects browser authentication and administrative issuance to the same account store.
+func New(repo Repository) *Service { return &Service{repo: repo} }
+
+// Issue creates an account for an administrator, optionally preserving an existing project owner.
+func (s *Service) Issue(ctx context.Context, user d.User, password string) error {
+	email, err := d.NormalizeEmail(user.Email)
 	if err != nil {
-		return Session{}, User{}, err
+		return err
 	}
-	if session.Token == "" || session.ExpiresIn <= 0 {
-		return Session{}, User{}, ErrUnavailable
+	user.Email = email
+	user.UserID = strings.TrimSpace(user.UserID)
+	if user.UserID == "" {
+		user.UserID = uuid.NewString()
 	}
-	user, err := s.users.User(ctx, session.Token)
-	return session, user, err
-}
-
-// ExchangeCode redeems a one-time central login code and confirms its user.
-func (s *Service) ExchangeCode(ctx context.Context, code string) (Session, User, error) {
-	if strings.TrimSpace(code) == "" {
-		return Session{}, User{}, ErrInvalid
+	user.Name = strings.TrimSpace(user.Name)
+	if user.Name == "" {
+		user.Name = email
 	}
-	session, err := s.users.ExchangeCode(ctx, strings.TrimSpace(code))
+	hash, err := hashPassword(password)
 	if err != nil {
-		return Session{}, User{}, err
+		return err
 	}
-	if session.Token == "" {
-		return Session{}, User{}, ErrUnavailable
-	}
-	user, err := s.users.User(ctx, session.Token)
-	return session, user, err
+	return s.repo.CreateAccount(ctx, d.Account{User: user, PasswordHash: hash})
 }
 
-// User verifies the cookie token and returns its owner.
-func (s *Service) User(ctx context.Context, token string) (User, error) {
-	return s.users.User(ctx, token)
+// ResetPassword changes the password and invalidates earlier browser sessions.
+func (s *Service) ResetPassword(ctx context.Context, email, password string) error {
+	email, err := d.NormalizeEmail(email)
+	if err != nil {
+		return err
+	}
+	hash, err := hashPassword(password)
+	if err != nil {
+		return err
+	}
+	return s.repo.ResetPassword(ctx, email, hash)
 }
 
-// Logout revokes the current central session.
-func (s *Service) Logout(ctx context.Context, token string) error { return s.users.Logout(ctx, token) }
+// hashPassword validates a new password and generates an independently salted digest.
+func hashPassword(password string) (string, error) {
+	if err := d.ValidatePassword(password); err != nil {
+		return "", err
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	return string(hash), err
+}
+
+// Login verifies local credentials and creates a fresh independent session for this browser.
+func (s *Service) Login(ctx context.Context, email, password string) (Session, d.User, error) {
+	email, err := d.NormalizeEmail(email)
+	if err != nil || password == "" {
+		return Session{}, d.User{}, d.ErrInvalid
+	}
+	if len(password) > 72 {
+		return Session{}, d.User{}, d.ErrUnauthorized
+	}
+	account, err := s.repo.FindAccount(ctx, email)
+	if errors.Is(err, d.ErrNotFound) {
+		// Keep the work for unknown addresses comparable to a failed password check.
+		_, _ = bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+		return Session{}, d.User{}, d.ErrUnauthorized
+	}
+	if err != nil {
+		return Session{}, d.User{}, err
+	}
+	if bcrypt.CompareHashAndPassword([]byte(account.PasswordHash), []byte(password)) != nil {
+		return Session{}, d.User{}, d.ErrUnauthorized
+	}
+	var secret [32]byte
+	if _, err = rand.Read(secret[:]); err != nil {
+		return Session{}, d.User{}, err
+	}
+	token := base64.RawURLEncoding.EncodeToString(secret[:])
+	if err = s.repo.CreateSession(ctx, account.UserID, account.Version, tokenHash(token), sessionSeconds); err != nil {
+		return Session{}, d.User{}, err
+	}
+	return Session{Token: token, ExpiresIn: sessionSeconds}, account.User, nil
+}
+
+// tokenHash produces the only session identifier stored in PostgreSQL.
+func tokenHash(token string) []byte {
+	hash := sha256.Sum256([]byte(token))
+	return hash[:]
+}
+
+// User verifies a browser token against the current account version and expiry.
+func (s *Service) User(ctx context.Context, token string) (d.User, error) {
+	if len(token) != base64.RawURLEncoding.EncodedLen(32) {
+		return d.User{}, d.ErrUnauthorized
+	}
+	return s.repo.SessionUser(ctx, tokenHash(token))
+}
+
+// Logout revokes only the session presented by the current browser.
+func (s *Service) Logout(ctx context.Context, token string) error {
+	return s.repo.DeleteSession(ctx, tokenHash(token))
+}

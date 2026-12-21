@@ -1,4 +1,4 @@
-param([switch]$SkipDatabase, [switch]$Queue)
+param([switch]$SkipDatabase, [switch]$Queue, [switch]$ApiOnly)
 $ErrorActionPreference = 'Stop'
 $repo = Join-Path $PSScriptRoot '..'
 $repo = (Resolve-Path -LiteralPath $repo).Path
@@ -26,7 +26,11 @@ if (-not $SkipDatabase) {
   }
   if (-not $ready) { throw '数据库未就绪' }
 }
-if (-not $env:DATABASE_URL) { $env:DATABASE_URL='postgres://forklane:forklane_local_dev@127.0.0.1:54329/forklane?sslmode=disable' }
+& (Join-Path $PSScriptRoot 'use-database.ps1')
+if (-not $env:FORKLANE_FFMPEG) {
+  $detected = python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())" 2>$null
+  if ($LASTEXITCODE -eq 0 -and $detected) { $env:FORKLANE_FFMPEG = $detected.Trim() }
+}
 if ($Queue) {
   docker compose -f (Join-Path $repo 'compose.yaml') up -d redis namesrv broker
   if ($LASTEXITCODE -ne 0) { throw 'Redis/RocketMQ 启动失败' }
@@ -43,14 +47,21 @@ if ($Queue) {
 elseif ($env:REDIS_URL -or $env:ROCKETMQ_NAMESRV) {
   throw '已设置队列环境变量，请使用 -Queue 启动匹配的 dispatcher 和 worker。'
 }
+$storageSettings = Join-Path $run 'oss.local.json'
+if ($env:FORKLANE_CLUSTER_MODE -ne '1' -and -not $env:FORKLANE_STORAGE_BASE_URL -and
+    (Test-Path -LiteralPath $storageSettings -PathType Leaf)) {
+  & (Join-Path $PSScriptRoot 'use-local-storage.ps1') -SettingsPath $storageSettings
+}
+$originalSkillsDir = $env:FORKLANE_MCP_SKILLS_DIR
 Push-Location $repo
 try {
+  if (-not $originalSkillsDir) { $env:FORKLANE_MCP_SKILLS_DIR = Join-Path $repo 'skills' }
   go run ./cmd/checkconfig
-  if ($LASTEXITCODE -ne 0) { throw '模型配置校验失败；尚未停止现有 API 与 Worker。请检查 FORKLANE_CONFIG 指向的文件或 config.local.json 中的 chat.key。' }
+  if ($LASTEXITCODE -ne 0) { throw '模型或 OSS 配置校验失败；尚未停止现有 API 与 Worker。请检查 FORKLANE_CONFIG 指向的文件或 config.local.json 中的 storage 和模型配置。' }
   if (-not $env:HTTPS_PROXY) {
     $configPath = if ($env:FORKLANE_CONFIG) { $env:FORKLANE_CONFIG } else { Join-Path $repo 'config.local.json' }
     $config = Get-Content -Raw -LiteralPath $configPath | ConvertFrom-Json
-    foreach ($target in @($config.auth.baseUrl, $config.jev.endpoint)) {
+    foreach ($target in @($config.jev.endpoint)) {
       if (-not $target) { continue }
       $targetUri = [uri]$target
       $systemProxy = [System.Net.Http.HttpClient]::DefaultProxy
@@ -63,10 +74,13 @@ try {
       }
     }
   }
-  $dispatcherExe = Join-Path $run 'dispatcher.exe'
-  Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath -eq $dispatcherExe } | ForEach-Object { Stop-Process -Id $_.ProcessId }
-  $processes = @('server','worker')
-  if ($Queue) { $processes += 'dispatcher' }
+  $processes = @('server')
+  if (-not $ApiOnly) {
+    $dispatcherExe = Join-Path $run 'dispatcher.exe'
+    Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath -eq $dispatcherExe } | ForEach-Object { Stop-Process -Id $_.ProcessId }
+    $processes += 'worker'
+    if ($Queue) { $processes += 'dispatcher' }
+  }
   foreach ($name in $processes) {
     $exe = Join-Path $run "$name.exe"
     # Stop only this project's executable before rebuilding it.
@@ -77,5 +91,8 @@ try {
     Start-Sleep -Milliseconds 800
     if ($started.HasExited) { throw "$name 启动失败，请检查 .run/$name.err.log" }
   }
-} finally { Pop-Location }
+} finally {
+  $env:FORKLANE_MCP_SKILLS_DIR = $originalSkillsDir
+  Pop-Location
+}
 Write-Output 'Forklane API: http://127.0.0.1:8080/api/v1/health ; provider loaded from config'

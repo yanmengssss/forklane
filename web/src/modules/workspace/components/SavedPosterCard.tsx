@@ -5,8 +5,8 @@ import { useImageUrl } from "../utils/useImageUrl";
 export function SavedPosterCard({ title, imageKey }: { title: string; imageKey: string }) {
   const url = useImageUrl(imageKey);
   if (!url) return null;
-  return <Card className="min-w-0 overflow-hidden border-[#6674aa66] bg-[#17213d] p-2">
+  return <Card className="min-w-0 overflow-hidden border-border bg-card p-2">
     <img src={url} alt={title} className="aspect-video w-full rounded-md object-cover" />
-    <p className="line-clamp-2 p-2 text-xs text-[#c9d4eb]">{title} · 上传封面</p>
+    <p className="line-clamp-2 p-2 text-xs text-foreground">{title} · 上传封面</p>
   </Card>;
 }

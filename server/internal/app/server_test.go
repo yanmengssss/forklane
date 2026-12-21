@@ -1,15 +1,16 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
-	"server-greate/internal/adapters/usercenter"
+	"golang.org/x/crypto/bcrypt"
+	d "server-greate/internal/domain/account"
 	wd "server-greate/internal/domain/workspace"
 	"server-greate/internal/service/auth"
 )
@@ -58,34 +59,60 @@ func TestTransportBoundary(t *testing.T) {
 	}
 }
 
+type testAccounts struct {
+	auth.Repository
+	account  d.Account
+	sessions map[string]bool
+}
+
+// FindAccount returns only the pre-issued test identity.
+func (r *testAccounts) FindAccount(_ context.Context, email string) (d.Account, error) {
+	if email != r.account.Email {
+		return d.Account{}, d.ErrNotFound
+	}
+	return r.account, nil
+}
+
+// CreateSession tracks each browser independently by the supplied digest.
+func (r *testAccounts) CreateSession(_ context.Context, _ string, _ int64, hash []byte, _ int) error {
+	r.sessions[string(hash)] = true
+	return nil
+}
+
+// SessionUser resolves only tokens that have not been revoked.
+func (r *testAccounts) SessionUser(_ context.Context, hash []byte) (d.User, error) {
+	if !r.sessions[string(hash)] {
+		return d.User{}, d.ErrUnauthorized
+	}
+	return r.account.User, nil
+}
+
+// DeleteSession removes one test browser session.
+func (r *testAccounts) DeleteSession(_ context.Context, hash []byte) error {
+	delete(r.sessions, string(hash))
+	return nil
+}
+
+// browserRouter configures a single issued account without external auth services.
+func browserRouter(t *testing.T, origin string) *gin.Engine {
+	t.Helper()
+	hash, err := bcrypt.GenerateFromPassword([]byte("test-only"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := &testAccounts{account: d.Account{User: d.User{UserID: "account-1", Email: "writer@example.com"}, PasswordHash: string(hash)}, sessions: map[string]bool{}}
+	return NewRouter(Dependencies{Auth: auth.New(repo), PublicOrigin: origin})
+}
+
 // TestAuthenticatedBoundary rejects forged identities and accepts only a verified cookie owner.
 func TestAuthenticatedBoundary(t *testing.T) {
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
-		case "/api/v1/users/login":
-			w.Write([]byte(`{"code":0,"data":{"token":"signed-token","expiresIn":3600}}`))
-		case "/api/v1/users/cas/token":
-			w.Write([]byte(`{"code":0,"data":{"token":"signed-token"}}`))
-		case "/api/v1/users":
-			if r.Header.Get("Authorization") != "Bearer signed-token" {
-				w.WriteHeader(401)
-				return
-			}
-			w.Write([]byte(`{"code":0,"data":{"userId":"account-1","name":"Writer","email":"writer@example.com"}}`))
-		case "/api/v1/users/logout":
-			w.Write([]byte(`{"code":0,"data":null}`))
-		}
-	}))
-	defer upstream.Close()
-	router := NewRouter(Dependencies{Auth: auth.New(usercenter.New(upstream.URL)),
-		AuthWebURL: "https://user.yanmengsss.xyz", PublicOrigin: "http://127.0.0.1:5173"})
-	login := httptest.NewRequest("POST", "/api/v1/auth/login", strings.NewReader(`{"email":"writer@example.com","password":"secret"}`))
+	router := browserRouter(t, "http://127.0.0.1:5173")
+	login := httptest.NewRequest("POST", "/api/v1/auth/login", strings.NewReader(`{"email":"writer@example.com","password":"test-only"}`))
 	login.Host = "127.0.0.1:8080"
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, login)
 	if response.Code != 200 || len(response.Result().Cookies()) != 1 || !response.Result().Cookies()[0].HttpOnly {
-		t.Fatalf("login status=%d cookies=%v", response.Code, response.Result().Cookies())
+		t.Fatalf("login status=%d", response.Code)
 	}
 	request := httptest.NewRequest("GET", "/api/v1/auth/me", nil)
 	request.Host = "127.0.0.1:8080"
@@ -104,63 +131,77 @@ func TestAuthenticatedBoundary(t *testing.T) {
 	if malformed.Code != 400 {
 		t.Fatalf("authenticated malformed request status=%d", malformed.Code)
 	}
-	start := httptest.NewRequest("GET", "/api/v1/auth/start", nil)
-	start.Host = "127.0.0.1:8080"
-	startResult := httptest.NewRecorder()
-	router.ServeHTTP(startResult, start)
-	loginURL, err := url.Parse(startResult.Header().Get("Location"))
-	if err != nil || startResult.Code != 303 || loginURL.Host != "user.yanmengsss.xyz" || loginURL.Path != "/pc/login" {
-		t.Fatalf("central login redirect status=%d url=%v", startResult.Code, loginURL)
+	if strings.Contains(response.Body.String(), response.Result().Cookies()[0].Value) || strings.Contains(response.Body.String(), "password") {
+		t.Fatal("login leaked credentials")
 	}
-	callbackURL, err := url.Parse(loginURL.Query().Get("service"))
-	if err != nil || callbackURL.Host != "127.0.0.1:5173" || callbackURL.Path != "/api/v1/auth/callback" {
-		t.Fatalf("invalid CAS callback: %v", callbackURL)
+	second := httptest.NewRecorder()
+	login = httptest.NewRequest("POST", "/api/v1/auth/login", strings.NewReader(`{"email":" WRITER@example.com ","password":"test-only"}`))
+	login.Host = request.Host
+	router.ServeHTTP(second, login)
+	if second.Code != 200 || len(second.Result().Cookies()) != 1 {
+		t.Fatal("second login failed")
 	}
-	callbackQuery := callbackURL.Query()
-	callbackQuery.Set("code", "once")
-	callback := httptest.NewRequest("GET", callbackURL.Path+"?"+callbackQuery.Encode(), nil)
-	callback.Host = "127.0.0.1:8080"
-	callback.AddCookie(startResult.Result().Cookies()[0])
-	callbackResult := httptest.NewRecorder()
-	router.ServeHTTP(callbackResult, callback)
-	if callbackResult.Code != 303 || callbackResult.Header().Get("Location") != "http://127.0.0.1:5173/" {
-		t.Fatalf("CAS exchange failed status=%d location=%s", callbackResult.Code, callbackResult.Header().Get("Location"))
+	firstCookie, secondCookie := response.Result().Cookies()[0], second.Result().Cookies()[0]
+	if firstCookie.Value == secondCookie.Value {
+		t.Fatal("reused session")
 	}
-	var sessionCookieFound bool
-	for _, cookie := range callbackResult.Result().Cookies() {
-		if cookie.Name == sessionCookie && cookie.HttpOnly && cookie.Value == "signed-token" {
-			sessionCookieFound = true
+	for _, tc := range []struct {
+		method, path string
+		cookie       *http.Cookie
+		status       int
+	}{
+		{"GET", "me", firstCookie, 200}, {"GET", "me", secondCookie, 200},
+		{"POST", "logout", firstCookie, 200}, {"GET", "me", firstCookie, 401}, {"GET", "me", secondCookie, 200},
+	} {
+		req := httptest.NewRequest(tc.method, "/api/v1/auth/"+tc.path, nil)
+		req.Host = request.Host
+		req.AddCookie(tc.cookie)
+		out := httptest.NewRecorder()
+		router.ServeHTTP(out, req)
+		if out.Code != tc.status {
+			t.Fatalf("%s status %d", tc.path, out.Code)
+		}
+		if tc.path == "logout" && (len(out.Result().Cookies()) != 1 || out.Result().Cookies()[0].MaxAge >= 0) {
+			t.Fatal("cookie not cleared")
 		}
 	}
-	if !sessionCookieFound {
-		t.Fatal("CAS callback did not set an HTTP-only session")
-	}
-	callback = httptest.NewRequest("GET", callbackURL.Path+"?"+callbackQuery.Encode(), nil)
-	callback.Host = "127.0.0.1:8080"
-	invalid := httptest.NewRecorder()
-	router.ServeHTTP(invalid, callback)
-	if invalid.Code != 400 {
-		t.Fatalf("CAS callback accepted missing state cookie: %d", invalid.Code)
+}
+
+// TestLoginOnly rejects unknown credentials, public issuance, legacy callbacks and local bypasses.
+func TestLoginOnly(t *testing.T) {
+	router := browserRouter(t, "")
+	for _, tc := range []struct {
+		method, path, body string
+		status             int
+	}{
+		{"GET", "me", "", 401}, {"GET", "start", "", 404}, {"GET", "callback?code=fake", "", 404},
+		{"POST", "register", "{}", 404}, {"POST", "reset", "{}", 404},
+		{"POST", "login", `{"email":"new@example.com","password":"test-only"}`, 401},
+		{"POST", "login", `{"email":"writer@example.com","password":"incorrect"}`, 401},
+		{"POST", "login", `{"email":"writer@example.com","password":"test-only","userId":"other"}`, 400},
+		{"POST", "login", `{"email":"bad","password":"test-only"}`, 400},
+	} {
+		req := httptest.NewRequest(tc.method, "/api/v1/auth/"+tc.path, strings.NewReader(tc.body))
+		req.Host = "127.0.0.1:5193"
+		req.Header.Set("X-User-Id", "account-1")
+		out := httptest.NewRecorder()
+		router.ServeHTTP(out, req)
+		if out.Code != tc.status || len(out.Result().Cookies()) != 0 {
+			t.Fatalf("%s status %d", tc.path, out.Code)
+		}
 	}
 }
 
 // TestPublicBoundaryAndSecureCookie verifies a configured HTTPS host behind a reverse proxy.
 func TestPublicBoundaryAndSecureCookie(t *testing.T) {
-	router := NewRouter(Dependencies{
-		Auth:       auth.New(usercenter.New("https://user.yanmengsss.xyz")),
-		AuthWebURL: "https://user.yanmengsss.xyz", PublicOrigin: "https://forklane.yanmengsss.xyz",
-	})
-	start := httptest.NewRequest("GET", "/api/v1/auth/start", nil)
-	start.Host = "forklane.yanmengsss.xyz"
-	start.Header.Set("Origin", "https://forklane.yanmengsss.xyz")
+	router := browserRouter(t, "https://forklane.yanmengsss.xyz")
+	login := httptest.NewRequest("POST", "/api/v1/auth/login", strings.NewReader(`{"email":"writer@example.com","password":"test-only"}`))
+	login.Host = "forklane.yanmengsss.xyz"
+	login.Header.Set("Origin", "https://forklane.yanmengsss.xyz")
 	response := httptest.NewRecorder()
-	router.ServeHTTP(response, start)
-	if response.Code != http.StatusSeeOther || len(response.Result().Cookies()) != 1 || !response.Result().Cookies()[0].Secure {
-		t.Fatalf("public login status=%d cookies=%v", response.Code, response.Result().Cookies())
-	}
-	loginURL, err := url.Parse(response.Header().Get("Location"))
-	if err != nil || !strings.HasPrefix(loginURL.Query().Get("service"), "https://forklane.yanmengsss.xyz/api/v1/auth/callback") {
-		t.Fatalf("public callback=%v", loginURL)
+	router.ServeHTTP(response, login)
+	if response.Code != 200 || len(response.Result().Cookies()) != 1 || !response.Result().Cookies()[0].Secure || response.Result().Cookies()[0].SameSite != http.SameSiteLaxMode {
+		t.Fatalf("public login status=%d", response.Code)
 	}
 	for _, denied := range []struct{ host, origin string }{
 		{"evil.example", ""},

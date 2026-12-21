@@ -9,7 +9,17 @@ export type ArtAsset = {
   description: string;
   versions: ChatJob[];
   selected?: ChatJob;
+  outdated?: boolean;
 };
+
+// MergeAssetJobs keeps current pending image tasks without admitting unrelated historical media.
+export function mergeAssetJobs(revisionId: string | undefined, effective: ChatJob[], jobs: ChatJob[]) {
+  const merged = new Map(effective.map((job) => [job.id, job]));
+  for (const job of jobs) {
+    if (job.inputRevisionId === revisionId && job.kind === MEDIA_TASK_KIND.IMAGE && job.status !== JOB_STATUS.SUCCEEDED) merged.set(job.id, job);
+  }
+  return [...merged.values()].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+}
 
 // AvailableShotAssets lists each catalog asset once regardless of image completion or version selection.
 export function availableShotAssets(links: AssetImageLink[]) {
@@ -22,7 +32,7 @@ export function availableShotAssets(links: AssetImageLink[]) {
 
 // BuildArtAssets groups durable image-to-asset links by their stable identity.
 export function buildArtAssets(revisionId: string | undefined, jobs: ChatJob[], selections: Record<string, string>, links: AssetImageLink[]) {
-  const images = new Map(jobs.filter((job) => job.kind === MEDIA_TASK_KIND.IMAGE && job.inputRevisionId === revisionId).map((job) => [job.id, job]));
+  const images = new Map(jobs.filter((job) => job.kind === MEDIA_TASK_KIND.IMAGE && (job.effectiveRevisionId || job.inputRevisionId) === revisionId).map((job) => [job.id, job]));
   const assets = new Map<string, ArtAsset>();
   for (const link of links) {
     const job = images.get(link.imageJobId);
@@ -38,6 +48,7 @@ export function buildArtAssets(revisionId: string | undefined, jobs: ChatJob[], 
     const selectedId = selections[asset.id];
     asset.selected = asset.versions.find((job) => job.id === selectedId && job.status === JOB_STATUS.SUCCEEDED)
       || [...asset.versions].reverse().find((job) => job.status === JOB_STATUS.SUCCEEDED);
+    asset.outdated = asset.selected?.outdated;
   }
   return [...assets.values()].sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name, "zh-CN"));
 }

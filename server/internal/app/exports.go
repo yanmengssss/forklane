@@ -7,6 +7,23 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// playProject serves a protected streaming player without creating a duplicate export.
+func (h handlers) playProject(c *gin.Context) {
+	if h.deps.Exports == nil {
+		respond(c, 500, gin.H{}, "播放服务不可用")
+		return
+	}
+	html, err := h.deps.Exports.Stream(c.Request.Context(), owner(c), c.Param("id"), c.Query("revisionId"))
+	if err != nil {
+		failure(c, err)
+		return
+	}
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Cache-Control", "private, no-store")
+	c.Header("Content-Security-Policy", "default-src 'none'; media-src 'self'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'")
+	c.Data(http.StatusOK, "text/html; charset=utf-8", html)
+}
+
 // createExport validates the requested revision and delegates single-file creation.
 func (h handlers) createExport(c *gin.Context) {
 	var input struct {

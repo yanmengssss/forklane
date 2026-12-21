@@ -254,7 +254,7 @@ func validateRoleDeliverable(answer string, fields []string, revisionID, role st
 			return errors.New("videoPlans must contain video requests")
 		}
 		for _, item := range plans {
-			if strings.TrimSpace(item.AssetID) == "" || len(item.ImageJobIDs) == 0 || len(item.ImageJobIDs) > 12 || item.SecondsPerImage < 1 || item.SecondsPerImage > 10 {
+			if strings.TrimSpace(item.AssetID) == "" || len(item.ImageJobIDs) == 0 || len(item.ImageJobIDs) > d.MaxVideoFrames || item.SecondsPerImage < 1 || item.SecondsPerImage > 10 {
 				return errors.New("videoPlans requires assetId, imageJobIds and secondsPerImage")
 			}
 		}

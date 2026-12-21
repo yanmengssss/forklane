@@ -32,6 +32,7 @@ type LayoutInput struct {
 }
 type Mutation struct {
 	Owner, ProjectID, Key, Hash, Operation, BaseRevisionID string
+	RestoreRevisionID                                      string
 	BaseLayoutVersion                                      int64
 	Project                                                d.Project
 }

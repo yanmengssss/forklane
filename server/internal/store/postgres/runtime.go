@@ -122,6 +122,16 @@ func (r *Runtime) Enqueue(ctx context.Context, j d.Job, key string, m *d.Message
 			return d.Job{}, e
 		}
 	}
+	// Media submission validates the head again while holding the transaction lock.
+	if m == nil {
+		project, err := lockProject(ctx, tx, j.Owner, j.ProjectID)
+		if err != nil {
+			return d.Job{}, err
+		}
+		if project.RevisionID != j.InputRevisionID {
+			return d.Job{}, d.Fail("conflict", "作品版本已变化，请重新提交")
+		}
+	}
 	_, e = tx.Exec(ctx, `INSERT INTO fl_jobs(id,project_id,owner_id,conversation_id,input_revision_id,kind,status,input,created_at,updated_at) VALUES($1,$2,$3,NULLIF($4,''),$5,$6,$7,$8,$9,$9)`, j.ID, j.ProjectID, j.Owner, j.ConversationID, j.InputRevisionID, j.Kind, j.Status, j.Input, j.CreatedAt)
 	if e != nil {
 		return d.Job{}, e

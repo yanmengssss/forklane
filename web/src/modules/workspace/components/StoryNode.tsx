@@ -16,10 +16,7 @@ export type StoryNodeData = {
   imageCount?: number;
   hasVideo?: boolean;
 };
-export type StoryFlowNode = import("@xyflow/react").Node<
-  StoryNodeData,
-  "story"
->;
+export type StoryFlowNode = import("@xyflow/react").Node<StoryNodeData, "story">;
 
 // StoryNode displays a playable scene and a separate connection port for each choice.
 export function StoryNode({ id, data, selected }: NodeProps<StoryFlowNode>) {
@@ -30,13 +27,13 @@ export function StoryNode({ id, data, selected }: NodeProps<StoryFlowNode>) {
   return (
     <Card
       role="article"
+      title={scene.title}
       className={`story-node gap-0 p-0 ${selected ? "is-selected" : ""} ${scene.ending ? "is-ending" : ""}`}
     >
       {id !== "start" && <Handle type="target" position={Position.Left} />}
       <div className="node-caption">
         <span>
-          {scene.ending ? <Flag size={13} /> : <Film size={13} />}{" "}
-          {NODE_KIND_LABEL[kind]}
+          {scene.ending ? <Flag size={13} /> : <Film size={13} />} {NODE_KIND_LABEL[kind]}
         </span>
         <span>{String(number).padStart(2, "0")}</span>
       </div>
@@ -55,7 +52,11 @@ export function StoryNode({ id, data, selected }: NodeProps<StoryFlowNode>) {
         )}
       </Button>
       <div className="node-body">
-        {(data.imageCount || data.hasVideo) && <small>{data.imageCount || 0} 张镜头图{data.hasVideo ? " · 视频已生成" : ""}</small>}
+        {(!!data.imageCount || data.hasVideo) && (
+          <small>
+            {data.imageCount || 0} 张镜头图{data.hasVideo ? " · 视频已生成" : ""}
+          </small>
+        )}
         <small>{scene.chapter}</small>
         <h3>{scene.title}</h3>
         <p>{scene.lines?.[0]}</p>

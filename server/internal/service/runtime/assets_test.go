@@ -16,6 +16,14 @@ type assetTestRepo struct {
 	queued d.Job
 }
 
+// RevisionStory supplies the immutable node fixture used by media scope validation.
+func (r *assetTestRepo) RevisionStory(_ context.Context, job d.Job) (json.RawMessage, error) {
+	if job.ProjectID != "project" || job.InputRevisionID != "revision" {
+		return nil, d.ErrNotFound
+	}
+	return json.RawMessage(`{"start":{"ending":true}}`), nil
+}
+
 // AssetSelections returns selected image versions for the fixture assets.
 func (r *assetTestRepo) AssetSelections(context.Context, string, string, string) (map[string]string, error) {
 	return r.chosen, nil
@@ -176,4 +184,54 @@ func TestMarkAssetImageAssociatesExistingShotPrompt(t *testing.T) {
 func assetFixtureJob(id, kind string, input d.GenerationInput, result string) d.Job {
 	raw, _ := json.Marshal(input)
 	return d.Job{ID: id, Kind: kind, Status: d.Succeeded, InputRevisionID: "revision", Input: raw, Result: json.RawMessage(result)}
+}
+
+// TestImportedArtAndShotRegenerationIgnoreHistoricalExecutionSources keeps imported content editable after bundle restore.
+func TestImportedArtAndShotRegenerationIgnoreHistoricalExecutionSources(t *testing.T) {
+	asset := assetFixtureJob("imported-art", d.Image, d.GenerationInput{AssetID: "hero", AssetKind: "character", AssetName: "Hero", SourceDeliverableID: "imported-outdated-document"}, `{"origin":"imported"}`)
+	shot := assetFixtureJob("imported-shot", d.Image, d.GenerationInput{SourceJobID: "unavailable-original-chat", SourceDeliverableID: "imported-outdated-document", AssetID: "start/01", NodeID: "start", ShotID: "01", BatchID: "bundle-batch", Subtitle: "caption", DurationSeconds: 3}, `{"origin":"imported"}`)
+	repo := &assetTestRepo{jobs: map[string]d.Job{asset.ID: asset, shot.ID: shot}, links: map[string]d.AssetImageLink{asset.ID: {ImageJobID: asset.ID, AssetID: "hero", Kind: "character", Name: "Hero"}}}
+	service := New(repo, func(context.Context, string, string) (string, error) { return "revision", nil })
+	art, err := service.GenerateAssetVersion(context.Background(), "owner", "project", "hero", asset.ID, "art-edit", "portrait")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var artInput d.GenerationInput
+	_ = json.Unmarshal(art.Input, &artInput)
+	if artInput.SourceMediaID != asset.ID || artInput.SourceDeliverableID != "" || artInput.SourceJobID != "" || artInput.AssetID != "hero" {
+		t.Fatalf("imported art provenance: %+v", artInput)
+	}
+	frame, err := service.GenerateShotVersion(context.Background(), "owner", "project", shot.ID, "shot-edit", "picture", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frameInput d.GenerationInput
+	_ = json.Unmarshal(frame.Input, &frameInput)
+	if frameInput.SourceMediaID != shot.ID || frameInput.SourceDeliverableID != "" || frameInput.SourceJobID != "" || frameInput.NodeID != "start" || frameInput.ShotID != "01" || frameInput.BatchID != "bundle-batch" || frameInput.DurationSeconds != 3 {
+		t.Fatalf("imported shot provenance: %+v", frameInput)
+	}
+}
+
+// TestGenerateShotVersionPreserveCompositionPrependsBaseFrame keeps the current shot as Image 1 ahead of selected assets.
+func TestGenerateShotVersionPreserveCompositionPrependsBaseFrame(t *testing.T) {
+	asset := assetFixtureJob("char-img", d.Image, d.GenerationInput{AssetID: "hero", AssetKind: "character", AssetName: "Hero"}, `{}`)
+	shot := assetFixtureJob("shot-1", d.Image, d.GenerationInput{AssetID: "start/01", NodeID: "start", ShotID: "01", BatchID: "batch-1", Subtitle: "caption", DurationSeconds: 4, ReferenceAssetIDs: []string{"hero"}, ReferenceImageJobIDs: []string{asset.ID}}, `{}`)
+	repo := &assetTestRepo{
+		jobs:   map[string]d.Job{asset.ID: asset, shot.ID: shot},
+		links:  map[string]d.AssetImageLink{asset.ID: {ImageJobID: asset.ID, AssetID: "hero", Kind: "character", Name: "Hero"}},
+		chosen: map[string]string{"hero": asset.ID},
+	}
+	service := New(repo, func(context.Context, string, string) (string, error) { return "revision", nil })
+	selected := []string{"hero"}
+	frame, err := service.GenerateShotVersion(context.Background(), "owner", "project", shot.ID, "refine-1", "fix jacket color", &selected, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var input d.GenerationInput
+	if err := json.Unmarshal(frame.Input, &input); err != nil {
+		t.Fatal(err)
+	}
+	if !input.PreserveComposition || input.SourceMediaID != shot.ID || len(input.ReferenceImageJobIDs) != 2 || input.ReferenceImageJobIDs[0] != shot.ID || input.ReferenceImageJobIDs[1] != asset.ID {
+		t.Fatalf("expected base shot prepended before asset ref, got: %+v", input)
+	}
 }

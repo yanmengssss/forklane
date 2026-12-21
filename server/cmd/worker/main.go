@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"server-greate/internal/adapters/baseserver"
 	"server-greate/internal/adapters/jev"
 	generated "server-greate/internal/adapters/media"
 	queueadapter "server-greate/internal/adapters/queue"
@@ -28,6 +29,9 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	cfg, e := config.Load()
+	if e == nil {
+		e = cfg.Storage.Validate()
+	}
 	if e != nil {
 		log.Fatal(e)
 	}
@@ -42,24 +46,28 @@ func main() {
 			log.Printf("Langfuse flush failed: %v", err)
 		}
 	}()
-	model, e := bootstrap.Model(cfg.Chat)
-	if e != nil {
-		log.Fatal(e)
+	var model agent.Model
+	var router pipeline.SkillRouter
+	if config.LegacyChatEnabled() {
+		model, e = bootstrap.Model(cfg.Chat)
+		if e != nil {
+			log.Fatal(e)
+		}
+		model = observability.WrapModel(model, tracer, cfg.Chat.Model)
+		if strings.TrimSpace(cfg.Jev.Key) == "" {
+			log.Fatal("jev.key is required for legacy chat routing")
+		}
+		router = jev.New(cfg.Jev.Endpoint, cfg.Jev.Model, cfg.Jev.Key, time.Duration(cfg.Jev.TimeoutSeconds)*time.Second)
 	}
-	model = observability.WrapModel(model, tracer, cfg.Chat.Model)
 	pool, e := bootstrap.Open(ctx)
 	if e != nil {
 		log.Fatal(e)
 	}
 	defer pool.Close()
 	repo := postgres.NewRuntime(pool)
-	if strings.TrimSpace(cfg.Jev.Key) == "" {
-		log.Fatal("jev.key is required for chat routing")
-	}
-	router := jev.New(cfg.Jev.Endpoint, cfg.Jev.Model, cfg.Jev.Key, time.Duration(cfg.Jev.TimeoutSeconds)*time.Second)
 	worker := pipeline.NewWithSkills(repo, func(ctx context.Context, j d.Job) agent.Store { return repo.AgentStore(ctx, j) }, model, skills.Catalog{}, router)
 	worker.SetTracer(tracer)
-	files, e := generated.NewFiles(os.Getenv("FORKLANE_MEDIA_DIR"))
+	files, e := generated.NewFiles(baseserver.NewStorage(cfg.Storage), cfg.Storage.Bucket)
 	if e != nil {
 		log.Fatal(e)
 	}
@@ -68,7 +76,10 @@ func main() {
 		imageGenerator = generated.SimulatedImageGenerator{}
 		log.Printf("Forklane image simulation enabled")
 	}
-	worker.SetMedia(pipeline.MediaWork{Images: imageGenerator, Videos: generated.NewVideoRenderer(), Files: files, Jobs: repo})
+	renderer := generated.NewVideoRenderer()
+	renderer.Bailian = generated.NewBailian(cfg.CosyVoice.Key, cfg.CosyVoice.WorkspaceID)
+	renderer.Presets = generated.AudioPresets{Files: files, Keys: cfg.Storage.AudioPresets}
+	worker.SetMedia(pipeline.MediaWork{Images: imageGenerator, Videos: renderer, Files: files, Jobs: repo})
 	projects := workspace.New(postgres.NewProjects(pool))
 	submitter := runtime.New(repo, func(ctx context.Context, owner, id string) (string, error) {
 		project, err := projects.Get(ctx, owner, id)

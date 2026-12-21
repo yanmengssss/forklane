@@ -86,6 +86,9 @@ SELECT id,epoch,owner_id FROM updated WHERE status='dispatching' ON CONFLICT DO 
 	if err = recordRevision(ctx, tx, restored, current.RevisionID); err != nil {
 		return workspace.Project{}, err
 	}
+	if _, err = tx.Exec(ctx, `UPDATE project_revisions SET media_parent_id=$2 WHERE id=$1`, restored.RevisionID, revision); err != nil {
+		return workspace.Project{}, err
+	}
 	if _, err = tx.Exec(ctx, `UPDATE projects SET head_revision_id=$2,title=$3,theme=$4,style=$5,mode=$6 WHERE id=$1`, projectID, restored.RevisionID, restored.Title, restored.Theme, restored.Style, restored.Mode); err != nil {
 		return workspace.Project{}, err
 	}

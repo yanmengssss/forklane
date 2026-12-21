@@ -1,6 +1,6 @@
 .run-progress {
   margin: -5px 0 8px;
-  color: #aebcdd;
+  color: var(--muted-foreground);
   font-size: 11px;
 }
 
@@ -16,18 +16,18 @@
 }
 
 .run-progress .run-progress-trigger:hover {
-  background: #a99bff12;
+  background: var(--soft);
   text-decoration: none;
 }
 .run-progress .run-progress-trigger:focus-visible {
-  outline: 2px solid #b8a8ff;
+  outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
 
 .run-progress-icon,
 .run-progress-chevron {
   flex: none;
-  color: #bfaeff;
+  color: var(--brand);
 }
 
 .run-progress-summary {
@@ -42,14 +42,14 @@
   flex: none;
   align-items: center;
   gap: 4px;
-  color: #8999bd;
+  color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
 }
 
 .run-progress ol {
   margin: 2px 0 4px 11px;
   padding: 2px 0 2px 16px;
-  border-left: 1px solid #8e9bd250;
+  border-left: 1px solid var(--line);
   list-style: none;
 }
 
@@ -63,7 +63,7 @@
 
 .run-progress li time {
   flex: none;
-  color: #8999bd;
+  color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
 }
 .run-progress-spin {
@@ -77,13 +77,13 @@
   min-height: 30px;
   margin-top: 2px;
   padding: 4px 8px;
-  color: #c6bdf2;
+  color: var(--brand);
   font-size: 12px;
 }
 
 .chat-empty-result {
   margin: 1px 0 8px;
-  color: #bdc5df;
+  color: var(--ink);
   font-size: 13px;
   line-height: 1.7;
 }

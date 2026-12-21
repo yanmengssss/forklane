@@ -8,6 +8,7 @@ import (
 	"io"
 	rd "server-greate/internal/domain/runtime"
 	wd "server-greate/internal/domain/workspace"
+	"server-greate/internal/service/media"
 )
 
 // respond sends the agreed JSON envelope with an object payload and matching HTTP status.
@@ -20,6 +21,17 @@ func respond(c *gin.Context, status int, data any, msg string) {
 
 // failure maps expected service errors at the transport boundary without leaking internal errors.
 func failure(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, media.ErrNotMigrated):
+		respond(c, 404, gin.H{"reason": "not_migrated"}, "历史媒体尚未迁移到 OSS")
+		return
+	case errors.Is(err, media.ErrObjectMissing):
+		respond(c, 404, gin.H{"reason": "missing_asset"}, "OSS 媒体不存在")
+		return
+	case errors.Is(err, media.ErrUnavailable), errors.Is(err, media.ErrIntegrity):
+		respond(c, 500, gin.H{}, "OSS 存储或文件校验失败")
+		return
+	}
 	var w *wd.Error
 	if errors.As(err, &w) {
 		status := 400

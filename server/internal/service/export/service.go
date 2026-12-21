@@ -22,13 +22,14 @@ type Jobs interface {
 	Jobs(context.Context, string, string) ([]runtime.Job, error)
 }
 type Artifacts interface {
-	Open(runtime.Job) (io.ReadSeekCloser, string, error)
+	Open(context.Context, runtime.Job) (io.ReadSeekCloser, string, error)
 }
 type Files interface {
-	Save(string, string, []byte) error
-	Open(string, string) (io.ReadSeekCloser, error)
+	Save(context.Context, string, string, string, []byte) error
+	Open(context.Context, string, string, string) (io.ReadSeekCloser, error)
 }
 type Service struct {
+	plans     Plans
 	projects  Projects
 	jobs      Jobs
 	artifacts Artifacts
@@ -62,7 +63,7 @@ func (s *Service) Create(ctx context.Context, owner, projectID, revisionID strin
 	if err = json.Unmarshal(project.Story, &story); err != nil {
 		return Result{}, err
 	}
-	jobs, err := s.jobs.Jobs(ctx, owner, projectID)
+	jobs, err := s.mediaJobs(ctx, owner, projectID)
 	if err != nil {
 		return Result{}, err
 	}
@@ -92,7 +93,7 @@ func (s *Service) Create(ctx context.Context, owner, projectID, revisionID strin
 			if err = ctx.Err(); err != nil {
 				return Result{}, err
 			}
-			reader, mime, openErr := s.artifacts.Open(job)
+			reader, mime, openErr := s.artifacts.Open(ctx, job)
 			if openErr != nil {
 				return Result{}, workspace.Fail("missing_asset", fmt.Sprintf("片段 %s 的媒体不可读取", nodeID))
 			}
@@ -114,46 +115,23 @@ func (s *Service) Create(ctx context.Context, owner, projectID, revisionID strin
 			}
 		}
 	}
-	playableStory, endingNames, err := referenceStory(project.Story)
-	if err != nil {
-		return Result{}, err
-	}
 	id := workspace.ID()
-	displayTitle := exportTitle(project.Title)
-	config := struct {
-		Title       string            `json:"title"`
-		Heading     string            `json:"heading"`
-		Eyebrow     string            `json:"eyebrow"`
-		Intro       string            `json:"intro"`
-		EndingCopy  string            `json:"endingCopy"`
-		EndingNames map[string]string `json:"endingNames"`
-		StorageKey  string            `json:"storageKey"`
-	}{Title: displayTitle, Heading: displayTitle, Eyebrow: "一段由你决定的故事", EndingCopy: "你走过的路，都留在了人生手记里。", EndingNames: endingNames, StorageKey: "forklane-export-" + id}
-	var start struct {
-		Title string   `json:"title"`
-		Lines []string `json:"lines"`
+	videos := map[string]string{}
+	for node, kinds := range selected {
+		videos[node] = kinds[runtime.Video].ID
 	}
-	_ = json.Unmarshal(story["start"], &start)
-	if start.Title != "" {
-		config.Heading = start.Title
-	}
-	if len(start.Lines) > 0 {
-		config.Intro = strings.Join(start.Lines[:min(2, len(start.Lines))], "\n")
-	}
-	if project.Theme != "" && len([]rune(project.Theme)) <= 24 {
-		config.Eyebrow = project.Theme
-	}
-	storyJSON := []byte(playableStory)
-	mediaJSON, err := json.Marshal(media)
+	html, err := s.buildPlayer(ctx, owner, project, story, media, id, videos)
 	if err != nil {
 		return Result{}, err
 	}
-	configJSON, err := json.Marshal(config)
+	latest, err := s.projects.Get(ctx, owner, projectID)
 	if err != nil {
 		return Result{}, err
 	}
-	html := renderHTML(storyJSON, mediaJSON, configJSON)
-	if err = s.files.Save(projectID, id, html); err != nil {
+	if latest.RevisionID != revisionID || latest.EventCursor != project.EventCursor {
+		return Result{}, workspace.Fail("conflict", "导出期间作品已更新，请重试")
+	}
+	if err = s.files.Save(ctx, owner, projectID, id, html); err != nil {
 		return Result{}, err
 	}
 	return Result{ID: id, RevisionID: revisionID, Size: len(html)}, nil
@@ -204,7 +182,7 @@ func (s *Service) Open(ctx context.Context, owner, projectID, exportID string) (
 	if _, err := s.projects.Get(ctx, owner, projectID); err != nil {
 		return nil, err
 	}
-	return s.files.Open(projectID, exportID)
+	return s.files.Open(ctx, owner, projectID, exportID)
 }
 
 // selectMedia chooses the newest successful image and video for each current node.
@@ -212,12 +190,14 @@ func selectMedia(jobs []runtime.Job, revisionID string, story map[string]json.Ra
 	sort.SliceStable(jobs, func(i, j int) bool { return jobs[i].CreatedAt.After(jobs[j].CreatedAt) })
 	selected := map[string]map[string]runtime.Job{}
 	imagesByID := map[string]runtime.Job{}
+	covers := map[string]runtime.Job{}
 	for _, job := range jobs {
-		if job.InputRevisionID != revisionID || job.Status != runtime.Succeeded || (job.Kind != runtime.Video && job.Kind != runtime.Image) {
+		if (job.InputRevisionID != revisionID && job.EffectiveRevisionID != revisionID) || job.Status != runtime.Succeeded || (job.Kind != runtime.Video && job.Kind != runtime.Image) {
 			continue
 		}
 		var input struct {
 			NodeID string `json:"nodeId"`
+			ShotID string `json:"shotId"`
 		}
 		if json.Unmarshal(job.Input, &input) != nil || input.NodeID == "" {
 			continue
@@ -233,9 +213,21 @@ func selectMedia(jobs []runtime.Job, revisionID string, story map[string]json.Ra
 		}
 		if job.Kind == runtime.Image {
 			imagesByID[job.ID] = job
+			if input.ShotID == "" && covers[input.NodeID].ID == "" {
+				var result struct {
+					Origin string `json:"origin"`
+				}
+				if json.Unmarshal(job.Result, &result) == nil && result.Origin == "imported" {
+					covers[input.NodeID] = job
+				}
+			}
 		}
 	}
 	for nodeID, kinds := range selected {
+		// Keep an explicit cover when later storyboard imports have no video frame binding.
+		if cover, ok := covers[nodeID]; ok {
+			kinds[runtime.Image] = cover
+		}
 		video := kinds[runtime.Video]
 		if video.ID == "" {
 			continue
@@ -292,4 +284,66 @@ func referenceStory(raw json.RawMessage) (json.RawMessage, map[string]string, er
 	}
 	out, err := json.Marshal(nodes)
 	return out, endingNames, err
+}
+
+// mediaJobs prefers effective media without querying full job history twice.
+func (s *Service) mediaJobs(ctx context.Context, owner, projectID string) ([]runtime.Job, error) {
+	if reader, ok := s.jobs.(interface {
+		ProjectMedia(context.Context, string, string) ([]runtime.Job, error)
+	}); ok {
+		return reader.ProjectMedia(ctx, owner, projectID)
+	}
+	return s.jobs.Jobs(ctx, owner, projectID)
+}
+
+// buildPlayer shares the same story, progress and display logic for inline and streamed playback.
+func (s *Service) buildPlayer(ctx context.Context, owner string, project workspace.Project, story map[string]json.RawMessage, media any, id string, videos map[string]string) ([]byte, error) {
+	playableStory, endingNames, err := referenceStory(project.Story)
+	if err != nil {
+		return nil, err
+	}
+	displayTitle := exportTitle(project.Title)
+	config := struct {
+		Transcripts map[string][]string `json:"transcripts,omitempty"`
+		Afterword   *afterword          `json:"afterword,omitempty"`
+		Title       string              `json:"title"`
+		Heading     string              `json:"heading"`
+		Eyebrow     string              `json:"eyebrow"`
+		Intro       string              `json:"intro"`
+		EndingCopy  string              `json:"endingCopy"`
+		EndingNames map[string]string   `json:"endingNames"`
+		StorageKey  string              `json:"storageKey"`
+	}{Title: displayTitle, Heading: displayTitle, Eyebrow: "一段由你决定的故事", EndingCopy: "你走过的路，都留在了人生手记里。", EndingNames: endingNames, StorageKey: "forklane-export-" + id}
+	config.Afterword, config.Transcripts, err = s.playerNotes(ctx, owner, project, videos)
+	if err != nil {
+		return nil, err
+	}
+	var start struct {
+		Title string   `json:"title"`
+		Lines []string `json:"lines"`
+	}
+	_ = json.Unmarshal(story["start"], &start)
+	if start.Title != "" {
+		config.Heading = start.Title
+	}
+	if len(start.Lines) > 0 {
+		config.Intro = strings.Join(start.Lines[:min(2, len(start.Lines))], "\n")
+		if strings.HasPrefix(strings.TrimSpace(start.Lines[0]), "△") {
+			config.Heading = displayTitle
+			config.Intro = start.Title
+		}
+	}
+	if project.Theme != "" && len([]rune(project.Theme)) <= 24 {
+		config.Eyebrow = project.Theme
+	}
+	storyJSON := []byte(playableStory)
+	mediaJSON, err := json.Marshal(media)
+	if err != nil {
+		return nil, err
+	}
+	configJSON, err := json.Marshal(config)
+	if err != nil {
+		return nil, err
+	}
+	return renderHTML(storyJSON, mediaJSON, configJSON), nil
 }

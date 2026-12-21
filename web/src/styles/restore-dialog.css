@@ -16,7 +16,7 @@
   padding: 24px;
 }
 .restore-dialog-body p {
-  color: #d0d8ee;
+  color: var(--ink);
   font-size: 14px;
   line-height: 1.7;
 }

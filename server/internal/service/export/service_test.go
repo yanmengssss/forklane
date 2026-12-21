@@ -36,20 +36,20 @@ func (testReader) Close() error { return nil }
 type testArtifacts struct{}
 
 // Open returns a fixture video for a completed job.
-func (testArtifacts) Open(runtime.Job) (io.ReadSeekCloser, string, error) {
+func (testArtifacts) Open(context.Context, runtime.Job) (io.ReadSeekCloser, string, error) {
 	return testReader{bytes.NewReader([]byte("video-data"))}, "video/mp4", nil
 }
 
 type testFiles struct{ data []byte }
 
 // Save captures the completed export for assertions.
-func (f *testFiles) Save(_, _ string, data []byte) error {
+func (f *testFiles) Save(_ context.Context, _, _, _ string, data []byte) error {
 	f.data = append([]byte(nil), data...)
 	return nil
 }
 
 // Open exposes the captured export for authorization assertions.
-func (f *testFiles) Open(_, _ string) (io.ReadSeekCloser, error) {
+func (f *testFiles) Open(_ context.Context, _, _, _ string) (io.ReadSeekCloser, error) {
 	return testReader{bytes.NewReader(f.data)}, nil
 }
 
@@ -97,6 +97,19 @@ func TestSelectMediaUsesVideoFirstFrame(t *testing.T) {
 	selected := selectMedia(jobs, "rev", map[string]json.RawMessage{"start": json.RawMessage(`{}`)})
 	if selected["start"][runtime.Image].ID != "first-frame" || selected["start"][runtime.Video].ID != "video" {
 		t.Fatal("video poster did not match its opening frame")
+	}
+}
+
+// TestImportCoverSurvivesShotRegistration keeps the authored cover on an externally edited video.
+func TestImportCoverSurvivesShotRegistration(t *testing.T) {
+	jobs := []runtime.Job{
+		{ID: "shot", Kind: runtime.Image, Status: runtime.Succeeded, InputRevisionID: "rev", Input: json.RawMessage(`{"nodeId":"start","shotId":"a"}`), Result: json.RawMessage(`{"origin":"imported"}`), CreatedAt: time.Now()},
+		{ID: "cover", Kind: runtime.Image, Status: runtime.Succeeded, InputRevisionID: "rev", Input: json.RawMessage(`{"nodeId":"start"}`), Result: json.RawMessage(`{"origin":"imported"}`)},
+		{ID: "film", Kind: runtime.Video, Status: runtime.Succeeded, InputRevisionID: "rev", Input: json.RawMessage(`{"nodeId":"start"}`)},
+	}
+	got := selectMedia(jobs, "rev", map[string]json.RawMessage{"start": json.RawMessage(`{}`)})
+	if got["start"][runtime.Image].ID != "cover" {
+		t.Fatal("shot displaced the dedicated cover")
 	}
 }
 

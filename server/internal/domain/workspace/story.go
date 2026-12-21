@@ -15,8 +15,8 @@ func NormalizeStory(raw json.RawMessage) (json.RawMessage, error) {
 	if err := json.Unmarshal(raw, &nodes); err != nil || nodes == nil {
 		return nil, Fail("invalid_story", "story must be an object of scene objects")
 	}
-	if len(nodes) > 100 {
-		return nil, Fail("invalid_story", "story exceeds 100 nodes")
+	if len(nodes) > MaxStoryNodes {
+		return nil, Fail("invalid_story", fmt.Sprintf("story exceeds %d nodes", MaxStoryNodes))
 	}
 	ids := map[string]bool{}
 	for key, node := range nodes {
@@ -99,6 +99,10 @@ func ValidateStory(raw json.RawMessage) Validation {
 	}
 	if len(nodes) == 0 {
 		add("empty_story", "", "story has no nodes")
+		return result
+	}
+	if len(nodes) > MaxStoryNodes {
+		add("node_limit", "", fmt.Sprintf("story exceeds %d nodes", MaxStoryNodes))
 		return result
 	}
 	if _, ok := nodes["start"]; !ok {

@@ -2,6 +2,8 @@ package media
 
 import (
 	"context"
+	"io"
+	"strings"
 	"testing"
 )
 
@@ -28,7 +30,7 @@ func (f *fakeFiles) GetPath(_ context.Context, key string) (FilePath, error) {
 // TestOwnedImageFlow verifies that uploads use the configured bucket and cannot cross user boundaries.
 func TestOwnedImageFlow(t *testing.T) {
 	files := &fakeFiles{}
-	svc := New(files, "yanmengsss")
+	svc := New(files, "yanmengsss", files)
 	ticket, err := svc.UploadToken(context.Background(), "user_1", "PNG")
 	if err != nil || files.bucket != "yanmengsss" || ticket.Token == "" || !validKey("user_1", ticket.Key) {
 		t.Fatalf("invalid upload ticket: %+v, %v", ticket, err)
@@ -43,4 +45,17 @@ func TestOwnedImageFlow(t *testing.T) {
 	if _, err := svc.Resolve(context.Background(), "user_2", ticket.Key); err != ErrInvalid {
 		t.Fatalf("cross-user resolve accepted: %v", err)
 	}
+}
+
+type mockImage struct{ *strings.Reader }
+
+// Close ends an in-memory preview.
+func (mockImage) Close() error { return nil }
+
+// OpenImage models the OSS reader after a successful registration.
+func (f *fakeFiles) OpenImage(_ context.Context, key string) (io.ReadSeekCloser, string, error) {
+	if f.key != key {
+		return nil, "", ErrObjectMissing
+	}
+	return mockImage{strings.NewReader("image")}, "image/png", nil
 }

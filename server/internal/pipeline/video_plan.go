@@ -110,8 +110,8 @@ func buildVideoPlans(scope mediaScope, story map[string]json.RawMessage, jobs []
 		for _, item := range shots[id] {
 			items = append(items, item)
 		}
-		if len(items) < 2 || len(items) > 12 {
-			return nil, fmt.Errorf("node %s needs 2 to 12 completed shot images", id)
+		if len(items) < 2 || len(items) > d.MaxVideoFrames {
+			return nil, fmt.Errorf("node %s needs 2 to 64 completed shot images", id)
 		}
 		sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
 		imageIDs := make([]string, 0, len(items))

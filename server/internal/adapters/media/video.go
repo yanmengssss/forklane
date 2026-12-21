@@ -7,15 +7,21 @@ import (
 	"image"
 	_ "image/png"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	d "server-greate/internal/domain/runtime"
 )
 
 type VideoRenderer struct {
-	FFmpeg  string
-	FFprobe string
+	Bailian   *Bailian
+	editOwner string
+	Presets   AudioPresets
+	FFmpeg    string
+	FFprobe   string
 }
 
 const dockerFFmpegImage = "lscr.io/linuxserver/ffmpeg:latest"
@@ -43,7 +49,30 @@ func (r *VideoRenderer) Render(ctx context.Context, images []string, seconds int
 
 // RenderFrames combines verified source PNGs and burns timed captions into an H.264 MP4.
 func (r *VideoRenderer) RenderFrames(ctx context.Context, images []string, durations []int, captions []string, output string) error {
-	if len(images) < 1 || len(images) > 12 || len(durations) != len(images) || (captions != nil && len(captions) != len(images)) {
+	return r.RenderFramesWithAudio(ctx, images, durations, captions, nil, output)
+}
+
+// RenderFramesWithAudio combines verified source PNGs with optional multi-voice narration, mood BGM, and ambience.
+func (r *VideoRenderer) RenderFramesWithAudio(ctx context.Context, images []string, durations []int, captions []string, audio *d.VideoAudio, output string) error {
+	return r.renderTimelineInternal(ctx, images, durations, captions, nil, audio, output)
+}
+
+// RenderTimeline combines verified source PNGs using per-frame voice, rate, pitch, pause, subtitle, and audio mix settings.
+func (r *VideoRenderer) RenderTimeline(ctx context.Context, images []string, frames []d.VideoFrame, audio *d.VideoAudio, output string) error {
+	if len(images) < 1 || len(images) > d.MaxVideoFrames || len(frames) != len(images) {
+		return errors.New("invalid video render request")
+	}
+	durations := make([]int, len(frames))
+	captions := make([]string, len(frames))
+	for i, frame := range frames {
+		durations[i] = frame.DurationSeconds
+		captions[i] = frame.Subtitle
+	}
+	return r.renderTimelineInternal(ctx, images, durations, captions, frames, audio, output)
+}
+
+func (r *VideoRenderer) renderTimelineInternal(ctx context.Context, images []string, durations []int, captions []string, frames []d.VideoFrame, audio *d.VideoAudio, output string) error {
+	if len(images) < 1 || len(images) > d.MaxVideoFrames || len(durations) != len(images) || (captions != nil && len(captions) != len(images)) {
 		return errors.New("invalid video render request")
 	}
 	for _, seconds := range durations {
@@ -71,58 +100,92 @@ func (r *VideoRenderer) RenderFrames(ctx context.Context, images []string, durat
 			return err
 		}
 		name := fmt.Sprintf("frame-%02d.png", i)
+		if os.Link(source, filepath.Join(work, name)) == nil {
+			input.Close()
+			continue
+		}
 		frame, err := os.Create(filepath.Join(work, name))
 		if err != nil {
 			input.Close()
 			return err
 		}
-		_, copyErr := io.Copy(frame, io.LimitReader(input, 21<<20))
+		_, copyErr := io.Copy(frame, input)
 		input.Close()
-		frame.Close()
+		copyErr = errors.Join(copyErr, frame.Close())
 		if copyErr != nil {
 			return copyErr
 		}
 	}
-	cues, timedDurations, err := renderNarration(ctx, work, captions, durations)
+	if audio != nil && audio.Edit != nil {
+		return r.renderEdit(ctx, work, frames, audio, output)
+	}
+	cues, timedDurations, fadeSec, totalDuration, err := renderNarrationWithFrames(ctx, work, captions, durations, frames, audio, r.Bailian)
 	if err != nil {
-		return err
-	}
-	var concat strings.Builder
-	totalSeconds := 0
-	for i, seconds := range timedDurations {
-		fmt.Fprintf(&concat, "file 'frame-%02d.png'\nduration %d\n", i, seconds)
-		totalSeconds += seconds
-	}
-	fmt.Fprintf(&concat, "file 'frame-%02d.png'\n", len(images)-1)
-	if err = os.WriteFile(filepath.Join(work, "frames.txt"), []byte(concat.String()), 0600); err != nil {
+		debugStage("narration", err)
 		return err
 	}
 	hasNarration := len(cues) > 0
-	if hasNarration {
-		if err = writeScore(filepath.Join(work, "score.wav"), totalSeconds); err != nil {
-			return err
+	scoreSeconds := max(1, int(math.Ceil(totalDuration)))
+	mood := ""
+	ambience := ""
+	levels := audioMixLevels{bgmGain: 0.28, ambienceGain: 0.22}
+	if audio != nil {
+		if !audio.BgmMuted {
+			mood = strings.TrimSpace(audio.Mood)
+		}
+		if !audio.AmbienceMuted {
+			ambience = strings.TrimSpace(audio.Ambience)
+		}
+		if audio.BgmVolume > 0 {
+			levels.bgmGain = math.Round(float64(audio.BgmVolume)) / 100.0
+		}
+		if audio.AmbienceVolume > 0 {
+			levels.ambienceGain = math.Round(float64(audio.AmbienceVolume)) / 100.0
 		}
 	}
-	filter := "fps=24,scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,format=yuv420p"
+	if mood == "" && hasNarration && (audio == nil || !audio.BgmMuted) {
+		mood = "calm"
+	}
+	bgmFile, bgmLoop, err := r.Presets.prepareOptionalAudioTrack(ctx, work, "bgm", mood, "score", scoreSeconds, writeMoodScore)
+	if err != nil {
+		return err
+	}
+	ambienceFile, ambienceLoop, err := r.Presets.prepareOptionalAudioTrack(ctx, work, "ambience", ambience, "ambience", scoreSeconds, writeAmbience)
+	if err != nil {
+		return err
+	}
+	hasBGM := bgmFile != ""
+	hasAmbience := ambienceFile != ""
+	hasAudioTrack := hasNarration || hasBGM || hasAmbience
+	assFilter := ""
 	if hasNarration {
 		hasCaption, captionErr := writeSubtitles(work, cues)
 		if captionErr != nil {
 			return captionErr
 		}
 		if hasCaption {
-			filter += ",ass=captions.ass:fontsdir=."
+			assFilter = "ass=captions.ass:fontsdir=."
 		}
 	}
 	partial := filepath.Join(work, "output.mp4")
-	input, encoded := "frames.txt", partial
+	encoded := partial
 	_, ffmpegErr := exec.LookPath(r.FFmpeg)
 	_, ffprobeErr := exec.LookPath(r.FFprobe)
-	useDocker := ffmpegErr != nil || ffprobeErr != nil
+	useDocker := ffmpegErr != nil
 	if useDocker {
-		input, encoded = "/config/frames.txt", "/config/output.mp4"
-		filter = strings.ReplaceAll(filter, "ass=captions.ass:fontsdir=.", "ass=/config/captions.ass:fontsdir=/config")
+		encoded = "/config/output.mp4"
+		if assFilter != "" {
+			assFilter = "ass=/config/captions.ass:fontsdir=/config"
+		}
 	}
-	args := []string{"-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", input}
+	args := []string{"-hide_banner", "-loglevel", "error", "-y"}
+	for i := range images {
+		frameFile := fmt.Sprintf("frame-%02d.png", i)
+		if useDocker {
+			frameFile = "/config/" + frameFile
+		}
+		args = append(args, "-i", frameFile)
+	}
 	if hasNarration {
 		for _, cue := range cues {
 			voice := cue.File
@@ -131,62 +194,91 @@ func (r *VideoRenderer) RenderFrames(ctx context.Context, images []string, durat
 			}
 			args = append(args, "-i", voice)
 		}
-		score := "score.wav"
+	}
+	if hasBGM {
+		score := bgmFile
 		if useDocker {
-			score = "/config/score.wav"
+			score = "/config/" + score
+		}
+		if bgmLoop {
+			args = append(args, "-stream_loop", "-1")
 		}
 		args = append(args, "-i", score)
 	}
-	args = append(args, "-t", fmt.Sprint(totalSeconds), "-vf", filter, "-map", "0:v", "-c:v", "libx264", "-preset", "veryfast")
-	if hasNarration {
-		fadeStart := max(0, totalSeconds-2)
-		var mix strings.Builder
-		for index, cue := range cues {
-			fmt.Fprintf(&mix, "[%d:a]adelay=%d:all=1,volume=1.5[v%d];", index+1, int(cue.Delay*1000+0.5), index)
+	if hasAmbience {
+		amb := ambienceFile
+		if useDocker {
+			amb = "/config/" + amb
 		}
-		for index := range cues {
-			fmt.Fprintf(&mix, "[v%d]", index)
+		if ambienceLoop {
+			args = append(args, "-stream_loop", "-1")
 		}
-		fmt.Fprintf(&mix, "amix=inputs=%d:duration=longest:normalize=0[voice];[%d:a]volume=0.3,afade=t=out:st=%d:d=2[bg];[voice][bg]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95[a]", len(cues), len(cues)+1, fadeStart)
-		args = append(args, "-filter_complex", mix.String(), "-map", "[a]", "-c:a", "aac", "-b:a", "96k")
+		args = append(args, "-i", amb)
+	}
+	filterComplex := buildVideoFilterComplexWithLevels(timedDurations, fadeSec, assFilter, cues, hasBGM, hasAmbience, totalDuration, levels)
+	return r.encode(ctx, work, output, args, filterComplex, totalDuration, hasAudioTrack, useDocker, ffprobeErr != nil, encoded, partial)
+}
+
+// encode runs a bounded filter graph from disk and verifies the finished streams before publication.
+func (r *VideoRenderer) encode(ctx context.Context, work, output string, args []string, graph string, totalDuration float64, hasAudioTrack, useDocker, noProbe bool, encoded, partial string) error {
+	if err := os.WriteFile(filepath.Join(work, "graph.txt"), []byte(graph), 0600); err != nil {
+		return err
+	}
+	script := "graph.txt"
+	if useDocker {
+		script = "/config/graph.txt"
+	}
+	args = append(args, "-filter_complex_threads", "2", "-filter_complex_script", script, "-map", "[vout]", "-t", fmt.Sprintf("%.3f", totalDuration), "-c:v", "libx264", "-preset", "veryfast")
+	if hasAudioTrack {
+		args = append(args, "-map", "[a]", "-c:a", "aac", "-b:a", "96k")
 	}
 	args = append(args, "-movflags", "+faststart", encoded)
 	command := exec.CommandContext(ctx, r.FFmpeg, args...)
 	if useDocker {
-		command = exec.CommandContext(ctx, "docker", append([]string{"run", "--rm", "--network", "none", "-v", work + ":/config", dockerFFmpegImage}, args...)...)
+		command = exec.CommandContext(ctx, "docker", append([]string{"run", "--rm", "--network", "none", "-v", filepath.ToSlash(work) + ":/config", dockerFFmpegImage}, args...)...)
 	}
 	command.Dir = work
 	if detail, runErr := command.CombinedOutput(); runErr != nil {
+		debugStage("ffmpeg", fmt.Errorf("%w: %s", runErr, limitDetail(detail)))
 		return fmt.Errorf("video render failed: %w: %s", runErr, limitDetail(detail))
 	}
-	probeArgs := []string{"-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name", "-of", "default=nw=1", partial}
-	probe := exec.CommandContext(ctx, r.FFprobe, probeArgs...)
-	if useDocker {
-		probeArgs[len(probeArgs)-1] = "/config/output.mp4"
-		probe = exec.CommandContext(ctx, "docker", append([]string{"run", "--rm", "--network", "none", "-v", work + ":/config", "--entrypoint", "ffprobe", dockerFFmpegImage}, probeArgs...)...)
-	}
-	if detail, runErr := probe.CombinedOutput(); runErr != nil || !strings.Contains(string(detail), "codec_name=h264") {
-		return errors.New("rendered video failed playback verification")
-	}
-	if hasNarration {
-		audioArgs := []string{"-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name", "-of", "default=nw=1", partial}
-		audioProbe := exec.CommandContext(ctx, r.FFprobe, audioArgs...)
+	if !useDocker && noProbe {
+		// An FFmpeg-only installation can inspect the streams during its mandatory full decode.
+		probe := exec.CommandContext(ctx, r.FFmpeg, "-hide_banner", "-nostats", "-i", partial, "-f", "null", "-")
+		detail, probeErr := probe.CombinedOutput()
+		if probeErr != nil || !strings.Contains(string(detail), "Video: h264") || (hasAudioTrack && !strings.Contains(string(detail), "Audio: aac")) {
+			return errors.New("rendered video failed playback verification")
+		}
+	} else {
+		probeArgs := []string{"-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name", "-of", "default=nw=1", partial}
+		probe := exec.CommandContext(ctx, r.FFprobe, probeArgs...)
 		if useDocker {
-			audioArgs[len(audioArgs)-1] = "/config/output.mp4"
-			audioProbe = exec.CommandContext(ctx, "docker", append([]string{"run", "--rm", "--network", "none", "-v", work + ":/config", "--entrypoint", "ffprobe", dockerFFmpegImage}, audioArgs...)...)
+			probeArgs[len(probeArgs)-1] = "/config/output.mp4"
+			probe = exec.CommandContext(ctx, "docker", append([]string{"run", "--rm", "--network", "none", "-v", filepath.ToSlash(work) + ":/config", "--entrypoint", "ffprobe", dockerFFmpegImage}, probeArgs...)...)
 		}
-		if detail, runErr := audioProbe.CombinedOutput(); runErr != nil || !strings.Contains(string(detail), "codec_name=aac") {
-			return errors.New("rendered video is missing its narration audio")
+		if detail, runErr := probe.CombinedOutput(); runErr != nil || !strings.Contains(string(detail), "codec_name=h264") {
+			return errors.New("rendered video failed playback verification")
 		}
-	}
-	decodeArgs := []string{"-hide_banner", "-loglevel", "error", "-i", partial, "-f", "null", "-"}
-	decode := exec.CommandContext(ctx, r.FFmpeg, decodeArgs...)
-	if useDocker {
-		decodeArgs[4] = "/config/output.mp4"
-		decode = exec.CommandContext(ctx, "docker", append([]string{"run", "--rm", "--network", "none", "-v", work + ":/config", dockerFFmpegImage}, decodeArgs...)...)
-	}
-	if detail, runErr := decode.CombinedOutput(); runErr != nil {
-		return fmt.Errorf("rendered video failed decode: %w: %s", runErr, limitDetail(detail))
+		if hasAudioTrack {
+			audioArgs := []string{"-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name", "-of", "default=nw=1", partial}
+			audioProbe := exec.CommandContext(ctx, r.FFprobe, audioArgs...)
+			if useDocker {
+				audioArgs[len(audioArgs)-1] = "/config/output.mp4"
+				audioProbe = exec.CommandContext(ctx, "docker", append([]string{"run", "--rm", "--network", "none", "-v", filepath.ToSlash(work) + ":/config", "--entrypoint", "ffprobe", dockerFFmpegImage}, audioArgs...)...)
+			}
+			if detail, runErr := audioProbe.CombinedOutput(); runErr != nil || !strings.Contains(string(detail), "codec_name=aac") {
+				return errors.New("rendered video is missing its narration audio")
+			}
+		}
+		decodeArgs := []string{"-hide_banner", "-loglevel", "error", "-i", partial, "-f", "null", "-"}
+		decode := exec.CommandContext(ctx, r.FFmpeg, decodeArgs...)
+		if useDocker {
+			decodeArgs[4] = "/config/output.mp4"
+			decode = exec.CommandContext(ctx, "docker", append([]string{"run", "--rm", "--network", "none", "-v", filepath.ToSlash(work) + ":/config", dockerFFmpegImage}, decodeArgs...)...)
+		}
+		if detail, runErr := decode.CombinedOutput(); runErr != nil {
+			return fmt.Errorf("rendered video failed decode: %w: %s", runErr, limitDetail(detail))
+		}
 	}
 	stat, err := os.Stat(partial)
 	if err != nil || stat.Size() == 0 {
@@ -204,4 +296,12 @@ func limitDetail(detail []byte) string {
 		detail = detail[:500]
 	}
 	return string(detail)
+}
+
+// debugStage prints render failure details to stderr when FORKLANE_DEBUG_MEDIA is set.
+func debugStage(stage string, err error) {
+	if os.Getenv("FORKLANE_DEBUG_MEDIA") == "" {
+		return
+	}
+	fmt.Fprintf(os.Stderr, "media render stage=%s error=%v\n", stage, err)
 }

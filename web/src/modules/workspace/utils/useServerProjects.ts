@@ -20,6 +20,8 @@ import type { Dispatch, SetStateAction } from "react";
 import type { Project } from "../types/project";
 import type { ProjectSummary } from "../types/api";
 import { ApiError, errorMessage } from "../../../utils/request";
+import { useProjectStartup } from "./useProjectStartup";
+import { useExternalProject } from "./useExternalProject";
 
 // UseServerProjects loads and automatically persists the authenticated user's projects.
 export function useServerProjects(
@@ -234,32 +236,24 @@ export function useServerProjects(
       setBusy(false);
     }
   }
-  useEffect(() => {
-    let cancelled = false;
-    // Boot restores the latest server project for the signed-in account.
-    async function boot() {
-      try {
-        const found = await listProjects();
-        if (cancelled) return;
-        setItems(found);
-        if (found[0] && latest.current.id === "local") {
-          const next = await getProject(found[0].id);
-          if (!cancelled) {
-            acknowledged.current = next;
-            onOpen(next);
-          }
-        }
-      } catch (error) {
-        if (!cancelled) message.error(errorMessage(error));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-    boot();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  // AdoptProject opens a confirmed import, restoration or external update as the editor baseline.
+  function adoptProject(next: Project) {
+    acknowledged.current = next;
+    journal.current.write(null);
+    setItems((current) => [next, ...current.filter((item) => item.id !== next.id)]);
+    setFailed(false);
+    setBlocked(false);
+    onOpen(next);
+  }
+  useProjectStartup({ latest: () => latest.current, list: setItems, adopt: adoptProject, finish: () => setLoading(false) });
+  useExternalProject(project.id, {
+    latest: () => latest.current,
+    acknowledged: () => acknowledged.current,
+    inFlight: () => running.current || loading,
+    pending: () => !!journal.current.read(),
+    adopt: adoptProject,
+    block: () => setBlocked(true),
+  });
 
   useEffect(() => {
     if (!dirty || busy || failed || blocked || loading) return;
@@ -296,5 +290,6 @@ export function useServerProjects(
     create,
     recoverConflict,
     restoreToMessage,
+    adoptProject,
   };
 }

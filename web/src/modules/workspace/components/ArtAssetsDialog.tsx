@@ -6,7 +6,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../../components/ui
 import { message } from "../../../components/message";
 import { errorMessage } from "../../../utils/request";
 import { generateAssetVersion, listAssetLinks, listAssetSelections, selectAssetVersion } from "../api/artAssets";
-import { listChatJobs } from "../api/chat";
+import { listAssetJobs } from "../api/media";
 import { ART_ASSET_KIND, ART_ASSET_LABEL, type ArtAssetKind } from "../enum/artAssets";
 import type { AssetImageLink, ChatJob } from "../types/api";
 import type { Project } from "../types/project";
@@ -33,7 +33,7 @@ export function ArtAssetsDialog({ project, open, onOpenChange }: { project: Proj
     // Refresh reads image jobs and chosen asset versions while the library is open.
     async function refresh() {
       try {
-        const [items, chosen, associated] = await Promise.all([listChatJobs(project.id), listAssetSelections(project.id), listAssetLinks(project.id)]);
+        const [items, chosen, associated] = await Promise.all([listAssetJobs(project.id, project.revisionId), listAssetSelections(project.id), listAssetLinks(project.id)]);
         if (active) { setJobs(items); setSelections(chosen); setLinks(associated); }
       } catch (error) {
         if (active && !failureNotified) {
@@ -81,24 +81,24 @@ export function ArtAssetsDialog({ project, open, onOpenChange }: { project: Proj
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] w-[min(96vw,1200px)] max-w-none overflow-y-auto border-[#6674aa66] bg-[#111a32] text-[#f4f2ff] sm:max-w-none">
+      <DialogContent className="max-h-[90vh] w-[min(96vw,1200px)] max-w-none overflow-y-auto border-border bg-card text-foreground sm:max-w-none">
         <DialogHeader>
           <DialogTitle>美术资产 · {project.title}</DialogTitle>
-          <p className="text-sm text-[#aab8d4]">管理人物、场景和物品的共用参考图与提示词；剧情镜头图片在各节点的分镜图库查看。</p>
+          <p className="text-sm text-muted-foreground">管理人物、场景和物品的共用参考图与提示词；剧情镜头图片在各节点的分镜图库查看。</p>
         </DialogHeader>
         <div className="flex justify-end">
           <Button type="button" variant="ghost" aria-label="刷新美术资产" onClick={() => {
             setLoading(true);
-            void Promise.all([listChatJobs(project.id), listAssetSelections(project.id), listAssetLinks(project.id)])
+            void Promise.all([listAssetJobs(project.id, project.revisionId), listAssetSelections(project.id), listAssetLinks(project.id)])
               .then(([items, chosen, associated]) => { setJobs(items); setSelections(chosen); setLinks(associated); })
               .catch((error) => message.error(errorMessage(error)))
               .finally(() => setLoading(false));
           }}><RefreshCw size={14} /> 刷新</Button>
         </div>
         {loading && <p role="status">正在读取资产…</p>}
-        {!loading && assets.length === 0 && <p className="rounded-lg bg-[#17213d] p-4 text-sm text-[#aab8d4]">当前作品还没有美术设定资产。可通过美术设定生成角色、场景和物品参考图。</p>}
+        {!loading && assets.length === 0 && <p className="rounded-lg bg-card p-4 text-sm text-muted-foreground">当前作品还没有美术设定资产。可通过美术设定生成角色、场景和物品参考图。</p>}
         {visibleSections.length > 0 && <Tabs defaultValue={visibleSections[0]}>
-          <TabsList className="flex h-auto flex-wrap bg-[#17213d]">
+          <TabsList className="flex h-auto flex-wrap bg-card">
             {visibleSections.map((kind) => <TabsTrigger key={kind} value={kind}>{ART_ASSET_LABEL[kind]} · {assets.filter((asset) => asset.kind === kind).length}</TabsTrigger>)}
           </TabsList>
           {visibleSections.map((kind) => <TabsContent key={kind} value={kind} className="grid gap-4 pt-3 sm:grid-cols-2 xl:grid-cols-3">

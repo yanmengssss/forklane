@@ -29,12 +29,15 @@ export function ProjectStarter({
         <h1>新建作品</h1>
       </div>
       <form className="starter-card" onSubmit={submit}>
-        <Label htmlFor="story-theme">故事主题</Label>
+        <div className="mb-3 flex justify-between">
+          <Label htmlFor="story-theme">故事主题</Label>
+          <span className="text-xs text-muted-foreground tabular-nums">{theme.length} / 100</span>
+        </div>
         <Textarea
           id="story-theme"
           value={theme}
           onChange={(event) => setTheme(event.target.value)}
-          placeholder="输入故事主题"
+          placeholder="例如，渡口只剩一条船，你会带谁离开？"
           rows={3}
           required
           maxLength={100}
@@ -43,11 +46,11 @@ export function ProjectStarter({
           <Select defaultValue={STORY_STYLE.LIFE_SIMULATION}>
             <SelectTrigger
               aria-label="作品类型"
-              className="w-[145px] border-0 bg-[#141e3b] text-xs text-[#f4f2ff]"
+              className="w-[145px] border-0 bg-secondary text-xs text-foreground"
             >
               <SelectValue />
             </SelectTrigger>
-            <SelectContent className="bg-[#17213d] text-[#f4f2ff]">
+            <SelectContent className="bg-card text-foreground">
               {Object.entries(STORY_STYLE_LABEL).map(([value, label]) => (
                 <SelectItem key={value} value={value}>
                   {label}

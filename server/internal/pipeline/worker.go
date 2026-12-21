@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
+	"io"
 	"log"
 
 	"server-greate/internal/agent"
@@ -48,8 +49,8 @@ type VideoRenderer interface {
 	RenderFrames(context.Context, []string, []int, []string, string) error
 }
 type MediaFiles interface {
-	Path(d.Job) (string, error)
-	Save(context.Context, d.Job, []byte) error
+	Open(context.Context, d.Job) (io.ReadSeekCloser, string, error)
+	Save(context.Context, d.Job, []byte) (string, error)
 }
 type MediaJobs interface {
 	Job(context.Context, string, string, string) (d.Job, error)
@@ -180,8 +181,13 @@ func (w *Worker) runClaimed(ctx context.Context, j d.Job) error {
 			}
 		}
 	}
-	if j.Kind == d.Image || j.Kind == d.Video {
+	if j.Kind == d.Image {
 		timeout = 10 * time.Minute
+	}
+	// Video renders synthesize narration cue-by-cue through Edge TTS before encoding,
+	// so long nodes routinely need well over ten minutes.
+	if j.Kind == d.Video {
+		timeout = 25 * time.Minute
 	}
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -257,6 +263,9 @@ func wValidate(raw json.RawMessage) workspace.Validation { return workspace.Vali
 
 // chat uses the original Agent creation, middleware and model Run path with durable snapshots.
 func (w *Worker) chat(ctx context.Context, j d.Job) (json.RawMessage, string, error) {
+	if w.model == nil {
+		return nil, "", d.Fail("legacy_chat_disabled", "内置聊天已停用，请通过 MCP 创作")
+	}
 	var in d.SendInput
 	if e := json.Unmarshal(j.Input, &in); e != nil {
 		return nil, "", e

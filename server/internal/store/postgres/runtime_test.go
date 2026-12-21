@@ -95,7 +95,7 @@ func runtimeFixture(t *testing.T) (context.Context, *Runtime, *s.Service, *ws.Se
 		t.Fatal(e)
 	}
 	t.Cleanup(pool.Close)
-	for _, name := range []string{"001_projects.sql", "002_runtime.sql", "003_dispatch.sql", "004_conversation_checkpoints.sql", "005_conversation_memory.sql", "006_job_progress.sql"} {
+	for _, name := range []string{"001_projects.sql", "002_runtime.sql", "003_dispatch.sql", "004_conversation_checkpoints.sql", "005_conversation_memory.sql", "006_job_progress.sql", "007_asset_selections.sql", "008_art_asset_images.sql", "010_creative.sql", "011_timelines.sql"} {
 		sql, e := os.ReadFile("../../../migrations/" + name)
 		if e != nil {
 			t.Fatal(e)

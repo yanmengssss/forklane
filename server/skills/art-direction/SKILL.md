@@ -9,13 +9,18 @@ description: 为 Forklane 互动作品建立可复用的画风、角色、场景
 
 ## 任务
 
-定义作品级视觉语言：画幅、媒介、线条/质感、色彩、光线、年代和禁止漂移的特征。为每个主要角色建立稳定身份锚点，区分恒定特征与随剧情变化的服装、伤痕和情绪。为反复出现的场景与关键道具建立空间、形状和状态说明。
+定义作品级视觉语言：画幅、媒介、线条/质感、色彩、光线、年代和禁止漂移的特征，并沉淀为一段可逐字复用的 `styleGuide.styleAnchor`（推荐英文，固定画风、16:9 构图、无文字/气泡/水印）。为每个主要角色建立稳定身份锚点 `identityAnchor`（年龄、脸型、五官、发型发色、标志特征、默认服装），区分恒定特征与随剧情变化的服装、伤痕和情绪；为反复出现的场景与关键道具建立空间、形状和状态说明。
 
-如需要生成参考图，先完成角色/场景设定及生图提示词。系统会在本次结构化交付校验通过后，自动把 `imagePrompts` 提交到异步生图队列；你无需调用媒体接口，也不要在回复中声称无法提交生图任务。图片生成和挑选由后续媒体流程完成；文本设定不能代替已验证图片。每次设定变更列出引用它的镜头和可能受影响的节点视频。
+如需要生成参考图，先完成角色/场景设定及生图提示词。为保证跨镜头一致性，所有资产 `imagePrompts` 必须遵守以下模板，**禁止把带复杂背景或强剧情光影的画面当作角色参考图**：
+- **角色资产（character）**：中性浅灰棚拍纯色背景、均匀柔和无阴影打光、三视图/多角度（正面全身、四分之三身、面部特写，中性表情），逐字拼入 `styleAnchor` + 锁定外貌与默认服装；明确 `No background props, no dramatic colored lighting, no text labels`。
+- **场景资产（location）**：**空镜无人（NO people or characters）**、平视广角、清晰建筑结构与固定标志物，逐字拼入 `styleAnchor` 与固定光色。
+- **物品资产（prop）**：中性纯色底、居中特写、明确材质/颜色/形状细节，逐字拼入 `styleAnchor`。
+
+系统会在本次结构化交付校验通过后，自动把 `imagePrompts` 提交到异步生图队列；你无需调用媒体接口，也不要在回复中声称无法提交生图任务。图片生成和挑选由后续媒体流程完成；文本设定不能代替已验证图片。每次设定变更列出引用它的镜头和可能受影响的节点视频。
 
 ## 交付
 
-输出 `styleGuide`、`characterSheets`、`locationSheets`、`propSheets`、`referencePlan`、`imagePrompts`、`assumptions`、`issues`。每张设定卡含稳定 ID、版本、文字描述、连续性约束及允许变化项；`imagePrompts` 每项包含稳定 `assetId` 和可直接生图的 `prompt`。设定经校验后提交生图队列；文本设定本身不是图片资产。
+输出 `styleGuide`、`characterSheets`、`locationSheets`、`propSheets`、`referencePlan`、`imagePrompts`、`assumptions`、`issues`。`styleGuide` 须包含可直接拼接的 `styleAnchor` 字符串；每张设定卡含稳定 ID、版本、`identityAnchor`（锁定描述）、连续性约束及允许变化项；`imagePrompts` 每项包含稳定 `assetId` 和可直接生图的 `prompt`。设定经校验后提交生图队列；文本设定本身不是图片资产。
 
 ## 自查
 

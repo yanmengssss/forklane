@@ -14,14 +14,18 @@ import (
 
 	"server-greate/internal/adapters/baseserver"
 	generated "server-greate/internal/adapters/media"
-	"server-greate/internal/adapters/usercenter"
 	"server-greate/internal/app"
 	"server-greate/internal/bootstrap"
 	"server-greate/internal/config"
+	"server-greate/internal/mcptransport"
+	"server-greate/internal/service/access"
 	"server-greate/internal/service/artifact"
 	"server-greate/internal/service/auth"
+	"server-greate/internal/service/bundle"
+	"server-greate/internal/service/creative"
 	export "server-greate/internal/service/export"
 	"server-greate/internal/service/media"
+	"server-greate/internal/service/mediaimport"
 	runtime "server-greate/internal/service/runtime"
 	workspace "server-greate/internal/service/workspace"
 	"server-greate/internal/store/postgres"
@@ -32,12 +36,28 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	cfg, err := config.Load()
+	if err == nil {
+		err = cfg.Storage.Validate()
+	}
 	if err != nil {
 		slog.Error("config_invalid", "error", err)
 		os.Exit(1)
 	}
-	if _, err = bootstrap.Model(cfg.Chat); err != nil {
-		slog.Error("model_config_invalid", "error", err)
+	if config.LegacyChatEnabled() {
+		if _, err = bootstrap.Model(cfg.Chat); err != nil {
+			slog.Error("model_config_invalid", "error", err)
+			os.Exit(1)
+		}
+	}
+	address := os.Getenv("LISTEN_ADDR")
+	if address == "" {
+		address = "127.0.0.1:8080"
+	}
+	host, _, err := net.SplitHostPort(address)
+	cluster := os.Getenv("FORKLANE_CLUSTER_MODE") == "1"
+	clusterBind := cluster && (host == "0.0.0.0" || host == "::")
+	if err != nil || !(host == "127.0.0.1" || host == "::1" || host == "localhost" || clusterBind) {
+		slog.Error("bind_address_not_allowed")
 		os.Exit(1)
 	}
 	pool, err := bootstrap.Open(ctx)
@@ -46,12 +66,13 @@ func main() {
 		os.Exit(1)
 	}
 	defer pool.Close()
-	files, err := generated.NewFiles(os.Getenv("FORKLANE_MEDIA_DIR"))
+	base := baseserver.NewStorage(cfg.Storage)
+	files, err := generated.NewFiles(base, cfg.Storage.Bucket)
 	if err != nil {
 		slog.Error("media_storage_failed", "error", err)
 		os.Exit(1)
 	}
-	exportFiles, err := generated.NewExportFiles(os.Getenv("FORKLANE_EXPORT_DIR"))
+	exportFiles, err := generated.NewExportFiles(base, cfg.Storage.Bucket)
 	if err != nil {
 		slog.Error("export_storage_failed", "error", err)
 		os.Exit(1)
@@ -62,18 +83,23 @@ func main() {
 		return p.RevisionID, e
 	})
 	runs.SetImageEnabled(strings.TrimSpace(cfg.Image.Key) != "" || os.Getenv("FORKLANE_SIMULATE_IMAGES") == "1")
-	address := os.Getenv("LISTEN_ADDR")
-	if address == "" {
-		address = "127.0.0.1:8080"
-	}
-	host, _, err := net.SplitHostPort(address)
-	clusterBind := os.Getenv("FORKLANE_CLUSTER_MODE") == "1" && (host == "0.0.0.0" || host == "::")
-	if err != nil || !(host == "127.0.0.1" || host == "::1" || host == "localhost" || clusterBind) {
-		slog.Error("bind_address_not_allowed")
-		os.Exit(1)
-	}
+	runs.SetLegacyChatEnabled(config.LegacyChatEnabled())
 	artifacts := artifact.New(files)
-	server := &http.Server{Addr: address, Handler: app.NewRouter(app.Dependencies{Projects: projects, Runtime: runs, Auth: auth.New(usercenter.New(cfg.Auth.BaseURL)), AuthWebURL: cfg.Auth.WebURL, PublicOrigin: cfg.Auth.PublicOrigin, Media: media.New(baseserver.New(cfg.Storage.BaseURL, cfg.Storage.AppID), cfg.Storage.Bucket), Artifacts: artifacts, Exports: export.New(projects, runs, artifacts, exportFiles), Ready: pool.Ping, ModelProvider: cfg.Chat.Provider, ModelName: cfg.Chat.Model}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
+	credentials := access.New(postgres.NewAccess(pool))
+	deliverables := creative.New(postgres.NewCreative(pool), projects)
+	exports := export.New(projects, runs, artifacts, exportFiles).WithPlans(deliverables)
+	bundles := bundle.New(projects, deliverables, runs, files, postgres.NewBundles(pool))
+	imports := mediaimport.New(projects, runs, files)
+	mcpDeps := mcptransport.Dependencies{Access: credentials, Projects: projects, Runtime: runs, Creative: deliverables, Exports: exports, Bundles: bundles, MediaImport: imports, Artifacts: artifacts}
+	if dir := os.Getenv("FORKLANE_MCP_SKILLS_DIR"); dir != "" {
+		mcpDeps.Skills.Source = os.DirFS(dir)
+	}
+	mcpHandler := mcptransport.NewHandler(mcpDeps)
+	preview := generated.NewAudioPreviewer()
+	preview.Bailian = generated.NewBailian(cfg.CosyVoice.Key, cfg.CosyVoice.WorkspaceID)
+	preview.CosyVoices = cfg.CosyVoice.Voices
+	preview.Presets = generated.AudioPresets{Files: files, Keys: cfg.Storage.AudioPresets}
+	server := &http.Server{Addr: address, Handler: app.NewRouter(app.Dependencies{Projects: projects, Runtime: runs, Auth: auth.New(postgres.NewAccounts(pool)), PublicOrigin: cfg.Auth.PublicOrigin, Media: media.New(base, cfg.Storage.Bucket, files), Artifacts: artifacts, Exports: exports, Access: credentials, Creative: deliverables, MCP: mcpHandler, Bundles: bundles, MediaImport: imports, AudioPreview: media.NewPreview(preview, files), Ready: pool.Ping, ModelProvider: cfg.Chat.Provider, ModelName: cfg.Chat.Model}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 60 * time.Second, IdleTimeout: 60 * time.Second}
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)

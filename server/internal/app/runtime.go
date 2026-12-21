@@ -4,6 +4,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"net/http"
 	d "server-greate/internal/domain/runtime"
+
 	"time"
 )
 
@@ -73,13 +74,14 @@ func (h handlers) unmarkAssetImage(c *gin.Context) {
 // generateShotVersion queues a replacement frame using a revised prompt.
 func (h handlers) generateShotVersion(c *gin.Context) {
 	var input struct {
-		Prompt            string    `json:"prompt"`
-		ReferenceAssetIDs *[]string `json:"referenceAssetIds"`
+		Prompt              string    `json:"prompt"`
+		ReferenceAssetIDs   *[]string `json:"referenceAssetIds"`
+		PreserveComposition bool      `json:"preserveComposition"`
 	}
 	if !decode(c, &input) {
 		return
 	}
-	job, err := h.deps.Runtime.GenerateShotVersion(c.Request.Context(), owner(c), c.Param("id"), c.Param("jobId"), key(c), input.Prompt, input.ReferenceAssetIDs)
+	job, err := h.deps.Runtime.GenerateShotVersion(c.Request.Context(), owner(c), c.Param("id"), c.Param("jobId"), key(c), input.Prompt, input.ReferenceAssetIDs, input.PreserveComposition)
 	if err != nil {
 		failure(c, err)
 		return
@@ -233,7 +235,7 @@ func (h handlers) generate(c *gin.Context) {
 	respond(c, 200, gin.H{"run": v, "runId": v.ID}, "success")
 }
 
-// generationFile streams an authorized completed artifact with HTTP range support.
+// generationFile streams authorized OSS content with video seek support.
 func (h handlers) generationFile(c *gin.Context) {
 	job, err := h.deps.Runtime.Job(c.Request.Context(), owner(c), c.Param("id"), c.Param("jobId"))
 	if err != nil {
@@ -244,7 +246,7 @@ func (h handlers) generationFile(c *gin.Context) {
 		respond(c, 500, gin.H{}, "媒体服务不可用")
 		return
 	}
-	file, mediaType, err := h.deps.Artifacts.Open(job)
+	file, mediaType, err := h.deps.Artifacts.Open(c.Request.Context(), job)
 	if err != nil {
 		failure(c, err)
 		return

@@ -27,14 +27,46 @@ export interface SceneProposal {
   choiceTexts?: { id: string; text: string }[];
 }
 
+export interface VideoAudio {
+  edit?: { tracks: import("./timeline").Span[] };
+  mood?: string;
+  ambience?: string;
+  narratorVoice?: string;
+  characterVoices?: Record<string, string>;
+  bgmVolume?: number;
+  ambienceVolume?: number;
+  bgmMuted?: boolean;
+  ambienceMuted?: boolean;
+}
+
+export interface VideoFrameInput {
+  clipId?: string;
+  durationMs?: number;
+  motion?: string;
+  transition?: string;
+  imageJobId: string;
+  shotId?: string;
+  subtitle?: string;
+  durationSeconds: number;
+  speaker?: string;
+  voice?: string;
+  rate?: string;
+  pitch?: string;
+  pauseAfterMs?: number;
+  volume?: number;
+  hideSubtitle?: boolean;
+}
+
 export interface ChatJob {
   id: string;
   projectId: string;
   conversationId: string;
   inputRevisionId: string;
+  effectiveRevisionId?: string;
+  outdated?: boolean;
   kind: string;
   status: string;
-  input?: { content?: string; context?: { task?: string; scope?: string; nodeId?: string }; mode?: string; prompt?: string; sourceJobId?: string; batchId?: string; assetId?: string; assetKind?: string; assetName?: string; nodeId?: string; shotId?: string; subtitle?: string; durationSeconds?: number; referenceAssetIds?: string[]; referenceImageJobIds?: string[]; imageJobIds?: string[]; frames?: { imageJobId: string; shotId?: string; subtitle?: string; durationSeconds: number }[] };
+  input?: { content?: string; context?: { task?: string; scope?: string; nodeId?: string }; mode?: string; prompt?: string; sourceJobId?: string; batchId?: string; assetId?: string; assetKind?: string; assetName?: string; nodeId?: string; shotId?: string; subtitle?: string; durationSeconds?: number; referenceAssetIds?: string[]; referenceImageJobIds?: string[]; imageJobIds?: string[]; frames?: VideoFrameInput[]; audio?: VideoAudio };
   createdAt: string;
   updatedAt: string;
   error?: string;
@@ -46,6 +78,7 @@ export interface ChatJob {
     mediaJobs?: { id: string; kind: string; status: string }[];
     fileUrl?: string;
     mediaType?: string;
+    origin?: "imported" | "generated";
     simulated?: boolean;
     usesSimulatedImages?: boolean;
     captionsBurned?: boolean;

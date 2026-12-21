@@ -51,21 +51,23 @@ type Message struct {
 	RevisionID     string          `json:"-"`
 }
 type Job struct {
-	Request         json.RawMessage `json:"-"`
-	ID              string          `json:"id"`
-	ProjectID       string          `json:"projectId"`
-	Owner           string          `json:"-"`
-	ConversationID  string          `json:"conversationId,omitempty"`
-	InputRevisionID string          `json:"inputRevisionId"`
-	Kind            string          `json:"kind"`
-	Status          string          `json:"status"`
-	Input           json.RawMessage `json:"input"`
-	Result          json.RawMessage `json:"result"`
-	Error           string          `json:"error,omitempty"`
-	Epoch           int64           `json:"epoch"`
-	Attempts        int             `json:"attempts"`
-	CreatedAt       time.Time       `json:"createdAt"`
-	UpdatedAt       time.Time       `json:"updatedAt"`
+	EffectiveRevisionID string          `json:"effectiveRevisionId,omitempty"`
+	Outdated            bool            `json:"outdated,omitempty"`
+	Request             json.RawMessage `json:"-"`
+	ID                  string          `json:"id"`
+	ProjectID           string          `json:"projectId"`
+	Owner               string          `json:"-"`
+	ConversationID      string          `json:"conversationId,omitempty"`
+	InputRevisionID     string          `json:"inputRevisionId"`
+	Kind                string          `json:"kind"`
+	Status              string          `json:"status"`
+	Input               json.RawMessage `json:"input"`
+	Result              json.RawMessage `json:"result"`
+	Error               string          `json:"error,omitempty"`
+	Epoch               int64           `json:"epoch"`
+	Attempts            int             `json:"attempts"`
+	CreatedAt           time.Time       `json:"createdAt"`
+	UpdatedAt           time.Time       `json:"updatedAt"`
 }
 
 type DispatchMessage struct {
@@ -88,12 +90,36 @@ type SendResult struct {
 	RunID   string  `json:"runId"`
 }
 type VideoFrame struct {
+	ClipID          string `json:"clipId,omitempty"`
+	DurationMs      int    `json:"durationMs,omitempty"`
+	Motion          string `json:"motion,omitempty"`
+	Transition      string `json:"transition,omitempty"`
 	ImageJobID      string `json:"imageJobId"`
 	ShotID          string `json:"shotId,omitempty"`
 	Subtitle        string `json:"subtitle,omitempty"`
 	DurationSeconds int    `json:"durationSeconds"`
+	Speaker         string `json:"speaker,omitempty"`
+	Voice           string `json:"voice,omitempty"`
+	Rate            string `json:"rate,omitempty"`
+	Pitch           string `json:"pitch,omitempty"`
+	PauseAfterMs    int    `json:"pauseAfterMs,omitempty"`
+	Volume          int    `json:"volume,omitempty"`
+	HideSubtitle    bool   `json:"hideSubtitle,omitempty"`
+}
+type VideoAudio struct {
+	Edit            *VideoEdit        `json:"edit,omitempty"`
+	Mood            string            `json:"mood,omitempty"`
+	Ambience        string            `json:"ambience,omitempty"`
+	NarratorVoice   string            `json:"narratorVoice,omitempty"`
+	CharacterVoices map[string]string `json:"characterVoices,omitempty"`
+	BgmVolume       int               `json:"bgmVolume,omitempty"`
+	AmbienceVolume  int               `json:"ambienceVolume,omitempty"`
+	BgmMuted        bool              `json:"bgmMuted,omitempty"`
+	AmbienceMuted   bool              `json:"ambienceMuted,omitempty"`
 }
 type GenerationInput struct {
+	SourceMediaID        string       `json:"sourceMediaId,omitempty"`
+	SourceDeliverableID  string       `json:"sourceDeliverableId,omitempty"`
 	Mode                 string       `json:"mode"`
 	InputRevisionID      string       `json:"inputRevisionId"`
 	SourceJobID          string       `json:"sourceJobId,omitempty"`
@@ -106,14 +132,18 @@ type GenerationInput struct {
 	Subtitle             string       `json:"subtitle,omitempty"`
 	DurationSeconds      int          `json:"durationSeconds,omitempty"`
 	Prompt               string       `json:"prompt,omitempty"`
+	PreserveComposition  bool         `json:"preserveComposition,omitempty"`
 	ReferenceAssetIDs    []string     `json:"referenceAssetIds,omitempty"`
 	ReferenceImageJobIDs []string     `json:"referenceImageJobIds,omitempty"`
 	ImageJobIDs          []string     `json:"imageJobIds,omitempty"`
 	SecondsPerImage      int          `json:"secondsPerImage,omitempty"`
 	Frames               []VideoFrame `json:"frames,omitempty"`
+	Audio                *VideoAudio  `json:"audio,omitempty"`
 }
 
 type AssetImageLink struct {
+	RevisionID string `json:"revisionId,omitempty"`
+	Outdated   bool   `json:"outdated,omitempty"`
 	ImageJobID string `json:"imageJobId"`
 	AssetID    string `json:"assetId"`
 	Kind       string `json:"kind"`

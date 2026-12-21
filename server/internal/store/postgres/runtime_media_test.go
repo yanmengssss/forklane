@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"server-greate/internal/testoss"
 	"testing"
 
 	generated "server-greate/internal/adapters/media"
@@ -39,7 +40,7 @@ func (fixtureVideoRenderer) RenderFrames(_ context.Context, sources []string, _ 
 // TestMediaJobsThroughDispatch verifies image then video tasks use the same durable queue and owned files.
 func TestMediaJobsThroughDispatch(t *testing.T) {
 	ctx, repo, svc, _, owner, project := runtimeFixture(t)
-	files, err := generated.NewFiles(t.TempDir())
+	files, err := generated.NewFiles(testoss.New(t).Client(), "bucket")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +97,7 @@ func TestMediaJobsThroughDispatch(t *testing.T) {
 	if err = json.Unmarshal(finishedVideo.Result, &result); err != nil || result.FileURL == "" || result.Simulated || !result.UsesSimulatedImages {
 		t.Fatalf("video result: %s %v", finishedVideo.Result, err)
 	}
-	file, mediaType, err := artifact.New(files).Open(finishedVideo)
+	file, mediaType, err := artifact.New(files).Open(ctx, finishedVideo)
 	if err != nil || mediaType != "video/mp4" {
 		t.Fatalf("video artifact: %s %v", mediaType, err)
 	}

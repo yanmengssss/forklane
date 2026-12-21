@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Project, Story } from "../types/project";
 import type { Connection, Edge, ReactFlowInstance } from "@xyflow/react";
 import type { StoryFlowNode } from "../components/StoryNode";
+import { sceneOrder } from "./graph";
 import { message } from "../../../components/message";
 import { withChoiceIds } from "./projectData";
 import {
@@ -37,7 +38,7 @@ export function useWorkspace() {
             sourceHandle: `choice-${index}`,
             type: "smoothstep",
             style: {
-              stroke: id === selected ? "#668074" : "#bbc3bd",
+              stroke: id === selected ? "var(--brand)" : "var(--connection)",
               strokeWidth: id === selected ? 2 : 1.4,
             },
           }))
@@ -49,12 +50,12 @@ export function useWorkspace() {
   useEffect(() => {
     const positions = computePositions(project.story);
     setNodes(
-      Object.entries(project.story).map(([id, value], index) => ({
+      sceneOrder(project.story).map((id, index) => ({
         id,
         type: "story" as const,
         position: project.positions[id] || positions[id],
         selected: id === selected,
-        data: { scene: value, number: index + 1, onEdit: setSelected },
+        data: { scene: project.story[id], number: index + 1, onEdit: setSelected },
       })),
     );
   }, [project, selected]);
@@ -70,7 +71,7 @@ export function useWorkspace() {
   function fit() {
     setTimeout(
       () =>
-        flow.current?.fitView({ padding: 0.18, duration: 350, maxZoom: 0.85 }),
+        flow.current?.fitView({ padding: 0.18, duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 300, maxZoom: 0.85 }),
       100,
     );
   }
@@ -196,7 +197,7 @@ export function useWorkspace() {
     if (node)
       flow.current?.setCenter(node.position.x + 130, node.position.y + 170, {
         zoom: 0.9,
-        duration: 350,
+        duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 300,
       });
     setSearch("");
   }

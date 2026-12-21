@@ -67,3 +67,21 @@ export function createsCycle(story: Story, source: string, target: string) {
   }
   return false;
 }
+
+// SceneOrder lists each scene once, following the opening choices by depth before disconnected scenes.
+export function sceneOrder(story: Story) {
+  const ids = Object.keys(story);
+  const pending = new Set(ids);
+  const ordered: string[] = [];
+  for (const root of ["start", ...ids]) {
+    if (!pending.delete(root)) continue;
+    let cursor = ordered.length;
+    ordered.push(root);
+    while (cursor < ordered.length) {
+      for (const choice of story[ordered[cursor++]].choices || []) {
+        if (pending.delete(choice.next)) ordered.push(choice.next);
+      }
+    }
+  }
+  return ordered;
+}
